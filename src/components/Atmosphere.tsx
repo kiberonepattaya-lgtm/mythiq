@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react'
+import { memo, useMemo, type CSSProperties, type ReactNode } from 'react'
 import { usePrefs } from '../state/prefs'
 import { mulberry32 } from '../lib/random'
 import { activeTheme } from '../data/themes'
@@ -31,6 +31,21 @@ const STARS = Array.from({ length: 90 }, (_, i) => {
   const r = mulberry32(i * 41 + 5)
   return { x: r() * 100, y: r() * 100, s: 1 + r() * 2.2, o: 0.3 + r() * 0.7, d: 2 + r() * 4, delay: -r() * 6 }
 })
+const MARINE_SNOW = Array.from({ length: 18 }, (_, i) => {
+  const r = mulberry32(i * 89 + 21)
+  return { x: r() * 100, size: 1.5 + r() * 2, d: 26 + r() * 22, delay: -r() * 40, dx: (r() - 0.5) * 70, o: 0.18 + r() * 0.22 }
+})
+
+/** Parallax wrapper: shifts with the cursor (--mx / --my from CursorFx) by `depth` px. */
+const Depth = ({ depth, className = '', children }: { depth: number; className?: string; children: ReactNode }) => (
+  <div className={`px atm-depth ${className}`} style={{ ['--k' as string]: `${depth}px` }}>{children}</div>
+)
+
+/** Aurora ribbon; colours are any CSS colours (soft, low alpha). */
+const Aurora = ({ a1, a2, a3, style }: { a1: string; a2: string; a3: string; style?: CSSProperties }) => (
+  <div className="atm-aurora" style={{ ['--a1' as string]: a1, ['--a2' as string]: a2, ['--a3' as string]: a3, ...style }} />
+)
+
 const COMETS = Array.from({ length: 3 }, (_, i) => ({ x: 60 + i * 18, y: 4 + i * 9, d: 9 + i * 5, delay: -i * 6 }))
 const BUBBLES = Array.from({ length: 28 }, (_, i) => {
   const r = mulberry32(i * 67 + 13)
@@ -89,6 +104,10 @@ export const Atmosphere = memo(function Atmosphere() {
         <>
           <div className="atm-blob animate-drift" style={{ left: '-12vmax', top: '-10vmax', width: '52vmax', height: '52vmax', background: 'radial-gradient(circle, color-mix(in srgb, var(--accent) 16%, transparent), transparent 68%)' }} />
           <div className="atm-blob animate-drift2" style={{ right: '-14vmax', bottom: '-16vmax', width: '58vmax', height: '58vmax', background: 'radial-gradient(circle, color-mix(in srgb, var(--cyan) 11%, transparent), transparent 68%)' }} />
+          <div className="atm-blob animate-drift" style={{ left: '38%', top: '30%', width: '40vmax', height: '40vmax', animationDuration: '34s', animationDirection: 'reverse', background: 'radial-gradient(circle, color-mix(in srgb, var(--accent2) 8%, transparent), transparent 66%)' }} />
+          <Aurora a1="color-mix(in srgb, var(--accent) 13%, transparent)" a2="color-mix(in srgb, var(--cyan) 9%, transparent)" a3="color-mix(in srgb, var(--accent2) 10%, transparent)" />
+          <Depth depth={-6} className="atm-dark-only"><div className="atm-stars--far" style={{ opacity: 0.45 }} /></Depth>
+          <Depth depth={-16} className="atm-dark-only"><div className="atm-stars--near" style={{ opacity: 0.5 }} /></Depth>
         </>
       )}
       {h && (
@@ -97,11 +116,12 @@ export const Atmosphere = memo(function Atmosphere() {
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              className="absolute left-[-20%] w-[140%] blur-3xl"
+              className="absolute left-[-20%] w-[140%]"
               style={{
                 bottom: `${i * 14 - 6}%`,
                 height: '34vh',
-                background: 'radial-gradient(ellipse at center, rgb(190 150 255 / 0.18), transparent 70%)',
+                background: 'radial-gradient(ellipse 50% 50% at center, rgb(190 150 255 / 0.16), rgb(190 150 255 / 0.05) 55%, transparent 72%)',
+                willChange: 'transform',
                 animation: `fog ${26 + i * 9}s ease-in-out ${i % 2 ? 'alternate-reverse' : 'alternate'} infinite`,
               }}
             />
@@ -139,6 +159,7 @@ export const Atmosphere = memo(function Atmosphere() {
       )}
       {h && (
         <>
+          <Depth depth={-5}><div className="atm-stars--far" style={{ opacity: 0.35, animationDuration: '400s' }} /></Depth>
           <div className="absolute right-[10%] top-[8%] h-28 w-28 rounded-full" style={{ background: 'radial-gradient(circle at 35% 35%, #fff7d6, #f1d98a 55%, #b99a4a)', boxShadow: '0 0 70px 24px rgb(255 235 160 / 0.26)' }} />
           <Web />
           <Web flip />
@@ -170,12 +191,14 @@ export const Atmosphere = memo(function Atmosphere() {
       )}
       {x && (
         <>
+          <Aurora a1="rgb(90 235 170 / 0.14)" a2="rgb(110 200 255 / 0.10)" a3="rgb(232 56 79 / 0.06)" style={{ animationDuration: '40s' }} />
+          <Depth depth={-5}><div className="atm-stars--far" style={{ opacity: 0.4, animationDuration: '420s' }} /></Depth>
           <div className="absolute inset-x-0 bottom-0 h-[40vh] opacity-60" style={{ background: 'linear-gradient(to top, rgb(232 56 79 / 0.10), transparent)' }} />
           {FLAKES.map((f, i) => (
             <span
               key={i}
-              className="absolute top-0 rounded-full bg-white"
-              style={{ left: `${f.x}%`, width: f.size, height: f.size, opacity: f.o, filter: 'blur(0.4px)', ['--dx' as string]: `${f.dx}px`, animation: `snowfall ${f.d}s linear ${f.delay}s infinite` }}
+              className="absolute top-0 rounded-full"
+              style={{ left: `${f.x}%`, width: f.size + 1, height: f.size + 1, opacity: f.o, background: 'radial-gradient(circle, #fff 45%, rgb(255 255 255 / 0) 72%)', willChange: 'transform', ['--dx' as string]: `${f.dx}px`, animation: `snowfall ${f.d}s linear ${f.delay}s infinite` }}
             />
           ))}
           <div className="absolute inset-x-0 top-0 h-3">
@@ -188,10 +211,14 @@ export const Atmosphere = memo(function Atmosphere() {
       {key === 'space' && (
         <>
           <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse at 20% 10%, rgb(124 140 255 / 0.18), transparent 55%), radial-gradient(ellipse at 85% 80%, rgb(255 90 200 / 0.12), transparent 50%)' }} />
-          <div className="atm-stars" />
+          <div className="atm-milky" />
+          <Aurora a1="rgb(124 140 255 / 0.10)" a2="rgb(255 90 200 / 0.06)" a3="rgb(90 220 255 / 0.06)" style={{ animationDuration: '48s' }} />
+          <Depth depth={-4}><div className="atm-stars--far" /></Depth>
+          <Depth depth={-10}><div className="atm-stars" /></Depth>
+          <Depth depth={-20}><div className="atm-stars--near" /></Depth>
           <div className="atm-planet" style={{ right: '7%', bottom: '9%', width: 92, height: 92, opacity: 0.55 }} />
           {STARS.map((st, i) => (
-            <span key={i} className="absolute rounded-full bg-white" style={{ left: `${st.x}%`, top: `${st.y}%`, width: st.s, height: st.s, opacity: st.o, animation: `twinkle ${st.d}s ease-in-out ${st.delay}s infinite` }} />
+            <span key={i} className="absolute rounded-full bg-white" style={{ left: `${st.x}%`, top: `${st.y}%`, width: st.s, height: st.s, opacity: st.o, boxShadow: st.s > 2.4 ? '0 0 6px 1px rgb(200 210 255 / 0.55)' : undefined, animation: `twinkle ${st.d}s ease-in-out ${st.delay}s infinite` }} />
           ))}
           {COMETS.map((c, i) => (
             <span key={i} className="absolute h-px w-40 bg-gradient-to-l from-white/0 via-white/70 to-white" style={{ left: `${c.x}%`, top: `${c.y}%`, animation: `comet ${c.d}s linear ${c.delay}s infinite` }} />
@@ -202,7 +229,10 @@ export const Atmosphere = memo(function Atmosphere() {
         <>
           <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, rgb(39 197 232 / 0.14), transparent 35%, rgb(0 20 40 / 0.5))' }} />
           {[0, 1, 2].map((i) => (
-            <div key={i} className="absolute top-0 h-[60vh] w-[30%] blur-2xl" style={{ left: `${i * 33 - 4}%`, background: 'linear-gradient(to bottom, rgb(150 240 255 / 0.22), transparent)', animation: `caustic ${9 + i * 3}s ease-in-out ${-i * 2}s infinite` }} />
+            <div key={i} className="absolute top-0 h-[60vh] w-[30%]" style={{ left: `${i * 33 - 4}%`, willChange: 'transform, opacity', background: 'radial-gradient(ellipse 50% 100% at 50% 0%, rgb(150 240 255 / 0.2), rgb(150 240 255 / 0.06) 55%, transparent 80%)', animation: `caustic ${9 + i * 3}s ease-in-out ${-i * 2}s infinite` }} />
+          ))}
+          {MARINE_SNOW.map((m, i) => (
+            <span key={i} className="absolute top-0 rounded-full" style={{ left: `${m.x}%`, width: m.size, height: m.size, opacity: m.o, background: '#d8f6ff', ['--dx' as string]: `${m.dx}px`, animation: `snowfall ${m.d}s linear ${m.delay}s infinite` }} />
           ))}
           <div className="atm-wave" style={{ bottom: 0 }} />
           <div className="atm-wave" style={{ bottom: 14, opacity: 0.6, animationDuration: '22s', animationDirection: 'reverse' }} />
@@ -226,6 +256,8 @@ export const Atmosphere = memo(function Atmosphere() {
       {key === 'forest' && (
         <>
           <div className="absolute inset-x-0 bottom-0 h-[50vh]" style={{ background: 'linear-gradient(to top, rgb(20 70 35 / 0.45), transparent)' }} />
+          <div className="atm-mist" style={{ bottom: '-6vh' }} />
+          <div className="atm-mist" style={{ bottom: '8vh', ['--mist' as string]: 'rgb(190 240 200 / 0.05)', animationDuration: '62s', animationDirection: 'alternate-reverse' }} />
           {[8, 34, 62, 84].map((l, i) => (
             <div key={l} className="atm-ray" style={{ left: `${l}%`, width: 40 + (i % 2) * 36, animationDuration: `${9 + i * 2.5}s`, animationDelay: `${-i * 3}s` }} />
           ))}
@@ -237,6 +269,7 @@ export const Atmosphere = memo(function Atmosphere() {
           ))}
         </>
       )}
+      <div className="atm-vignette" />
       <div className="absolute inset-0 opacity-[0.07] mix-blend-overlay" style={{ backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")" }} />
     </div>
   )

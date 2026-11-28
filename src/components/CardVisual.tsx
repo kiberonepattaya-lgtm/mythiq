@@ -20,6 +20,7 @@ export function CardVisual({ card, balance, compact = false }: { card: Card | nu
         <motion.div className="absolute inset-0" animate={{ rotateY: back ? 180 : 0 }} transition={{ type: 'spring', stiffness: 130, damping: 18 }} style={{ transformStyle: 'preserve-3d' }}>
           <div className={`${face} rounded-[1.4rem] border border-white/20 shadow-xl`} style={{ background: bg }}>
             <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
+            <div aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-[linear-gradient(115deg,transparent_30%,rgb(255_255_255/0.13)_45%,transparent_62%)] shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]" />
             <div className="flex items-center justify-between">
               <span className="font-display text-sm font-bold uppercase tracking-widest opacity-90">MYTHIQ Pay</span>
               <span className="flex items-center gap-1 text-[11px] uppercase tracking-widest opacity-80">{card ? card.brand : 'No card'} <RotateCw size={11} /></span>

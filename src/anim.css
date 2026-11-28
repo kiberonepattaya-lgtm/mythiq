@@ -61,6 +61,64 @@
 
 .atm-leaf { position: absolute; top: 0; width: 12px; height: 12px; border-radius: 0 100% 0 100%; animation: leaf-fall linear infinite; will-change: transform; }
 
+/* ---------- depth & atmosphere (layered stars, aurora, mist, vignette) ----------
+   Only transform / opacity are animated; every soft edge is a gradient, never a blur filter. */
+@keyframes tile-drift-far { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(150px, 150px, 0); } }
+@keyframes tile-drift-near { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(260px, 260px, 0); } }
+@keyframes aurora-sway {
+  0% { transform: translate3d(-5%, 0, 0) scale(1, 1); opacity: 0.75; }
+  50% { opacity: 1; }
+  100% { transform: translate3d(5%, 2vh, 0) scale(1.04, 1.16); opacity: 0.8; }
+}
+@keyframes mist-drift { from { transform: translate3d(-8%, 0, 0); } to { transform: translate3d(8%, 0, 0); } }
+
+/* parallax wrapper: oversized so the cursor shift (.px, set by CursorFx) never shows an edge */
+.atm-depth { position: absolute; inset: -48px; }
+
+/* far layer: tiny, dim, slow */
+.atm-stars--far { position: absolute; left: -150px; top: -150px; right: 0; bottom: 0; will-change: transform; opacity: 0.7;
+  background-size: 150px 150px;
+  background-image:
+    radial-gradient(0.8px 0.8px at 14px 22px, rgb(255 255 255 / 0.8), transparent),
+    radial-gradient(0.8px 0.8px at 88px 60px, rgb(210 220 255 / 0.7), transparent),
+    radial-gradient(0.8px 0.8px at 130px 118px, rgb(255 255 255 / 0.6), transparent),
+    radial-gradient(0.8px 0.8px at 46px 128px, rgb(255 230 250 / 0.6), transparent),
+    radial-gradient(0.8px 0.8px at 112px 14px, rgb(255 255 255 / 0.5), transparent);
+  animation: tile-drift-far 260s linear infinite; }
+
+/* near layer: few, brighter stars with a soft halo, drifting faster */
+.atm-stars--near { position: absolute; left: -260px; top: -260px; right: 0; bottom: 0; will-change: transform;
+  background-size: 260px 260px;
+  background-image:
+    radial-gradient(circle at 40px 70px, rgb(255 255 255 / 0.95) 0 1.2px, rgb(190 200 255 / 0.18) 1.6px, transparent 5px),
+    radial-gradient(circle at 190px 150px, rgb(255 255 255 / 0.9) 0 1px, rgb(255 200 240 / 0.16) 1.4px, transparent 4.5px),
+    radial-gradient(circle at 120px 230px, rgb(220 235 255 / 0.9) 0 1px, rgb(150 220 255 / 0.14) 1.4px, transparent 4px);
+  animation: tile-drift-near 90s linear infinite; }
+
+/* faint galactic band (static) */
+.atm-milky { position: absolute; left: -30%; right: -30%; top: 22%; height: 46vh; transform: rotate(-22deg);
+  background:
+    radial-gradient(ellipse 38% 34% at 42% 50%, rgb(190 180 255 / 0.13), transparent 70%),
+    radial-gradient(ellipse 30% 22% at 62% 46%, rgb(255 170 230 / 0.08), transparent 70%),
+    radial-gradient(ellipse 60% 18% at 50% 52%, rgb(220 225 255 / 0.07), transparent 75%); }
+
+/* aurora ribbon: colours come from --a1 / --a2 / --a3 set inline per scene */
+.atm-aurora { position: absolute; left: -20%; right: -20%; top: -14vh; height: 58vh; transform-origin: 50% 0; will-change: transform, opacity;
+  background:
+    radial-gradient(42% 46% at 28% 42%, var(--a1, transparent), transparent 72%),
+    radial-gradient(36% 40% at 62% 34%, var(--a2, transparent), transparent 72%),
+    radial-gradient(30% 34% at 82% 48%, var(--a3, transparent), transparent 72%);
+  animation: aurora-sway 34s ease-in-out infinite alternate; }
+
+/* low ground mist (forest, halloween-friendly) */
+.atm-mist { position: absolute; left: -15%; right: -15%; height: 28vh; will-change: transform;
+  background: radial-gradient(ellipse 50% 50% at 50% 60%, var(--mist, rgb(200 240 210 / 0.08)), transparent 72%);
+  animation: mist-drift 46s ease-in-out infinite alternate; }
+
+/* vignette keeps the eye (and contrast) in the middle of the page */
+.atm-vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 120% 95% at 50% 38%, transparent 52%, rgb(0 0 0 / 0.42) 100%); }
+:root[data-mode="light"] .atm-vignette { background: radial-gradient(ellipse 120% 95% at 50% 38%, transparent 58%, color-mix(in srgb, var(--accent) 9%, transparent) 100%); }
+:root[data-mode="light"] .atm-dark-only { display: none; }
 /* ---------- Focus mode and reduced motion: nothing moves, no confetti ---------- */
 :root[data-focus="on"] *, :root[data-focus="on"] *::before, :root[data-focus="on"] *::after { animation: none !important; transition: none !important; }
 :root[data-focus="on"] button:active, :root[data-focus="on"] a:active { scale: none !important; }
@@ -68,7 +126,8 @@
 :root[data-focus="on"] .confetti-canvas, :root[data-focus="on"] .celebrate-banner, :root[data-focus="on"] .route-bar { display: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
-  .chip[aria-pressed="true"], .num-pop, .bar-grow, .atm-stars, .atm-planet, .atm-wave, .atm-fish, .atm-fish > i, .atm-px, .atm-ray, .atm-leaf { animation: none !important; }
+  .chip[aria-pressed="true"], .num-pop, .bar-grow, .atm-stars, .atm-planet, .atm-wave, .atm-fish, .atm-fish > i, .atm-px, .atm-ray, .atm-leaf,
+  .atm-stars--far, .atm-stars--near, .atm-aurora, .atm-mist { animation: none !important; }
   .hover-lift:hover { translate: none; }
   .atm-fish, .atm-px, .atm-leaf { display: none; }
   .confetti-canvas, .celebrate-banner, .route-bar { display: none !important; }

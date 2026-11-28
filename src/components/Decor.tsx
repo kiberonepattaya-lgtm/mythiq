@@ -63,9 +63,18 @@ export const Decor = memo(function Decor() {
         <>
           <Layer depth={-30}>
             <svg className="absolute -bottom-24 -right-24 h-[34rem] w-[34rem]" viewBox="0 0 200 200">
-              <defs><radialGradient id="pl" cx="35%" cy="30%"><stop offset="0" stopColor="#d9c9ff" /><stop offset="0.5" stopColor="#7c8cff" /><stop offset="1" stopColor="#1a1b52" /></radialGradient></defs>
+              <defs>
+                <radialGradient id="pl" cx="35%" cy="30%"><stop offset="0" stopColor="#d9c9ff" /><stop offset="0.5" stopColor="#7c8cff" /><stop offset="1" stopColor="#1a1b52" /></radialGradient>
+                <radialGradient id="pl-glow"><stop offset="0.55" stopColor="#8d9bff" stopOpacity="0.35" /><stop offset="1" stopColor="#8d9bff" stopOpacity="0" /></radialGradient>
+                <linearGradient id="pl-shade" x1="0.2" y1="0.15" x2="0.9" y2="0.95"><stop offset="0.45" stopColor="#05060f" stopOpacity="0" /><stop offset="1" stopColor="#05060f" stopOpacity="0.7" /></linearGradient>
+                <linearGradient id="pl-band" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity="0" /><stop offset="0.5" stopColor="#fff" stopOpacity="0.12" /><stop offset="1" stopColor="#fff" stopOpacity="0" /></linearGradient>
+              </defs>
+              <circle cx="100" cy="100" r="74" fill="url(#pl-glow)" />
               <ellipse cx="100" cy="100" rx="98" ry="22" fill="none" stroke="#b9c1ff" strokeOpacity="0.55" strokeWidth="5" transform="rotate(-18 100 100)" />
               <circle cx="100" cy="100" r="52" fill="url(#pl)" />
+              <ellipse cx="100" cy="92" rx="50" ry="7" fill="url(#pl-band)" transform="rotate(-18 100 100)" />
+              <ellipse cx="100" cy="112" rx="48" ry="5" fill="url(#pl-band)" transform="rotate(-18 100 100)" />
+              <circle cx="100" cy="100" r="52" fill="url(#pl-shade)" />
               <ellipse cx="100" cy="100" rx="98" ry="22" fill="none" stroke="#e6e9ff" strokeOpacity="0.8" strokeWidth="5" strokeDasharray="0 150 160 600" transform="rotate(-18 100 100)" />
             </svg>
           </Layer>
@@ -116,6 +125,12 @@ export const Decor = memo(function Decor() {
 
       {key === 'forest' && (
         <>
+          <Layer depth={-36} className="!top-auto h-[56vh]">
+            <svg className="absolute inset-x-0 bottom-0 h-full w-full" viewBox="0 0 1200 300" preserveAspectRatio="none">
+              <defs><linearGradient id="ridge-fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1d5a33" stopOpacity="0.55" /><stop offset="1" stopColor="#0d2d19" stopOpacity="0.2" /></linearGradient></defs>
+              <path d="M0 300 L0 150 Q120 110 240 140 T480 120 T720 150 T960 105 T1200 135 L1200 300Z" fill="url(#ridge-fade)" />
+            </svg>
+          </Layer>
           <Layer depth={-26} className="!top-auto h-[46vh]">
             <svg className="absolute inset-x-0 bottom-0 h-full w-full" viewBox="0 0 1200 300" preserveAspectRatio="none">
               {PINES.filter((p) => p.back).map((p, i) => <path key={i} d={`M${p.x * 12} 300 L${p.x * 12 + p.w / 2} ${300 - p.h * 1.6} L${p.x * 12 + p.w} 300Z`} fill="#0d2d19" />)}

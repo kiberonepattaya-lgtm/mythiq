@@ -131,6 +131,10 @@ export const Artwork = memo(function Artwork({ cat, seed = cat, className = '' }
           <stop offset=".5" stopColor={c1} />
           <stop offset="1" stopColor={c2} />
         </radialGradient>
+        <radialGradient id={`${uid}l`} cx=".18" cy="0" r=".85">
+          <stop offset="0" stopColor="#fff" stopOpacity=".22" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
         <radialGradient id={`${uid}v`} cx=".5" cy=".4" r=".8">
           <stop offset=".4" stopColor="#000" stopOpacity="0" />
           <stop offset="1" stopColor="#000" stopOpacity=".55" />
@@ -141,6 +145,7 @@ export const Artwork = memo(function Artwork({ cat, seed = cat, className = '' }
         <circle key={i} cx={s.x} cy={s.y} r={s.r} fill="#fff" fillOpacity={s.o * 0.7} />
       ))}
       {motif}
+      <rect width="400" height="300" fill={`url(#${uid}l)`} />
       <rect width="400" height="300" fill={`url(#${uid}v)`} />
     </svg>
   )

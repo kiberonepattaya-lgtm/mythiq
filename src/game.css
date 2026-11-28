@@ -8,6 +8,7 @@
   border-radius: 1.1rem;
   border: 1px solid var(--line);
   background: #0c1020;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.04) inset, 0 20px 50px -28px rgb(0 0 0 / 0.55);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -25,7 +26,9 @@
   display: grid;
   place-items: center;
   padding: 1rem;
-  background: rgb(8 10 22 / 0.6);
+  background: radial-gradient(ellipse at center, rgb(8 10 22 / 0.45), rgb(8 10 22 / 0.72));
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
 }
 
 .gm-card {
@@ -38,7 +41,13 @@
   background: var(--bg2);
   border: 1px solid var(--line);
   border-radius: 1.25rem;
-  box-shadow: 0 18px 50px -20px rgb(0 0 0 / 0.6);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 18px 50px -20px rgb(0 0 0 / 0.6);
+  animation: gm-card-in 0.22s ease-out both;
+}
+
+@keyframes gm-card-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: none; }
 }
 
 .gm-key {
@@ -88,21 +97,26 @@
   height: 4.1rem;
   font: 700 0.85rem/1 var(--font-display, system-ui, sans-serif);
   color: #fff;
-  background: rgb(10 12 26 / 0.5);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
+  background: radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.16), rgb(10 12 26 / 0.55) 70%);
   border: 2px solid rgb(255 255 255 / 0.45);
   border-radius: 999px;
+  box-shadow: 0 6px 16px -8px rgb(0 0 0 / 0.6);
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
+  transition: transform 0.08s ease-out, background-color 0.08s;
 }
 
 .gm-tbtn:active {
   background: rgb(255 255 255 / 0.35);
+  transform: scale(0.94);
 }
 
 .gm-tbtn-boost {
   width: 4.6rem;
   height: 4.6rem;
-  background: rgb(255 180 60 / 0.55);
+  background: radial-gradient(circle at 35% 30%, rgb(255 225 140 / 0.75), rgb(255 160 40 / 0.6) 70%);
+  border-color: rgb(255 230 160 / 0.7);
 }
 
 @media (max-width: 640px) {
@@ -111,6 +125,11 @@
 
 /* Focus mode: nothing here moves except the game itself */
 :root[data-focus="on"] .gm-tbtn { transition: none; }
+:root[data-focus="on"] .gm-card { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .gm-card { animation: none; }
+  .gm-tbtn { transition: none; }
+}
 
 /* Full-screen play: the game covers the whole window (no sidebar, no header, no creatures in the way). */
 .gm-full {

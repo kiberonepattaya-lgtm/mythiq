@@ -116,9 +116,9 @@ h1, h2, h3, h4 { font-family: var(--font-display); letter-spacing: -0.02em; }
 .surface {
   background: color-mix(in srgb, var(--fg) 4%, var(--bg));
   border: 1px solid var(--line);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.18);
 }
-:root[data-mode="light"] .surface { background: var(--card); box-shadow: 0 10px 30px -18px rgb(60 30 140 / 0.35); }
+:root[data-mode="light"] .surface { background: var(--card); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 10px 30px -18px rgb(60 30 140 / 0.35); }
 
 .glow { box-shadow: 0 0 60px -12px color-mix(in srgb, var(--accent) 70%, transparent); }
 .glow-sm { box-shadow: 0 0 28px -8px color-mix(in srgb, var(--accent) 70%, transparent); }
@@ -369,3 +369,49 @@ header nav a, header nav button { white-space: nowrap; }
 .critter-emoji { transition: transform 0.15s ease; }
 .critter-lane button:hover .critter-emoji { transform: scale(1.18); }
 @keyframes luck-glow { 0%, 100% { filter: drop-shadow(0 0 6px #ffd24a); } 50% { filter: drop-shadow(0 0 18px #ffe98a) drop-shadow(0 0 8px #ffd24a); } }
+
+/* =====================================================================================
+   Home + fact-card polish: hero glow, gradient card rings, hover sheen. Static gradients only;
+   the little motion there is (sheen sweep, glow drift) is off in Focus mode / reduced motion.
+   ===================================================================================== */
+.hero-backdrop { position: absolute; inset: -6rem 0 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.hero-backdrop > i { position: absolute; display: block; border-radius: 9999px; will-change: transform; }
+.hero-backdrop > .hb-a { left: -12%; top: 4%; width: 62%; aspect-ratio: 1; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 30%, transparent), transparent); animation: drift 26s ease-in-out infinite; }
+.hero-backdrop > .hb-b { right: -10%; top: 22%; width: 50%; aspect-ratio: 1; background: radial-gradient(closest-side, color-mix(in srgb, var(--cyan) 16%, transparent), transparent); animation: drift2 32s ease-in-out infinite; }
+.hero-backdrop > .hb-grid { inset: 0; border-radius: 0; will-change: auto;
+  background-image: radial-gradient(color-mix(in srgb, var(--fg) 14%, transparent) 1px, transparent 1.5px); background-size: 28px 28px;
+  -webkit-mask-image: radial-gradient(ellipse 60% 55% at 40% 45%, #000, transparent 75%); mask-image: radial-gradient(ellipse 60% 55% at 40% 45%, #000, transparent 75%); opacity: 0.55; }
+:root[data-mode="light"] .hero-backdrop > .hb-a { background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 20%, transparent), transparent); }
+
+/* the hero's key word: a real two-tone gradient (padding keeps the italic overhang from clipping) */
+.hero-word { background: linear-gradient(100deg, var(--accent2) 10%, color-mix(in srgb, var(--accent2) 45%, var(--cyan)) 90%); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: 0.08em; }
+:root[data-mode="light"] .hero-word { background-image: linear-gradient(100deg, var(--accent) 10%, color-mix(in srgb, var(--accent) 55%, var(--cyan)) 95%); }
+
+/* soft accent pool under the featured card */
+.hero-card-glow { position: absolute; inset: 8% -6% -10%; z-index: -1; pointer-events: none; border-radius: 9999px;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 34%, transparent), transparent); }
+
+/* gradient hairline ring on fact cards (sits inside the 1px border, brightens on hover) */
+.fact-card { isolation: isolate; }
+.fact-card::before { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--accent2) 75%, transparent), transparent 38%, transparent 62%, color-mix(in srgb, var(--cyan) 55%, transparent));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: 0.3; transition: opacity 0.3s ease; }
+.fact-card:hover::before, .fact-card:focus-visible::before { opacity: 1; }
+.surface.fact-card:not(.fixed):not([role="dialog"]) { transition: translate 0.2s ease, border-color 0.2s ease, box-shadow 0.3s ease; }
+:root:not([data-scene]):not([data-halloween]):not([data-christmas]) .surface.fact-card:hover {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 22px 44px -26px color-mix(in srgb, var(--accent) 80%, transparent); }
+:root[data-scene="arcade"] .fact-card::before { display: none; }
+
+/* image tiles: deeper hover shadow + a one-shot light sweep */
+:root:not([data-scene]) .tile-glow:hover { box-shadow: 0 24px 46px -26px color-mix(in srgb, var(--accent) 85%, transparent); }
+.sheen::after { content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.16) 50%, transparent 65%); transform: translateX(-110%); }
+.sheen:hover::after, .group:hover .sheen::after { transform: translateX(110%); transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); }
+
+:root[data-focus="on"] .sheen::after, :root[data-cardfx="off"] .sheen::after { display: none; }
+:root[data-focus="on"] .hero-backdrop, :root[data-focus="on"] .hero-card-glow { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .sheen::after { display: none; }
+  .hero-backdrop > i { animation: none; }
+}

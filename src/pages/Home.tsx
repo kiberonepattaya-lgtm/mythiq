@@ -41,11 +41,12 @@ function FeaturedCard() {
       onPointerLeave={() => { mx.set(0); my.set(0) }}
       className="relative"
     >
-      <motion.div style={{ rotateX: rx, rotateY: ry, transformStyle: 'preserve-3d' }} className="surface overflow-hidden rounded-3xl">
-        <div className="relative h-56 sm:h-64">
+      <div aria-hidden className="hero-card-glow" />
+      <motion.div style={{ rotateX: rx, rotateY: ry, transformStyle: 'preserve-3d' }} className="surface fact-card overflow-hidden rounded-3xl">
+        <div className="sheen relative h-56 sm:h-64">
           <Artwork cat={fact.cat} seed={fact.id} className="h-full w-full" />
-          <div className="absolute inset-0 bg-gradient-to-t from-bg2 via-transparent to-transparent" />
-          <span className="absolute left-5 top-5 flex items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold uppercase tracking-widest text-white backdrop-blur">
+          <div className="absolute inset-0 bg-gradient-to-t from-bg2 via-bg2/10 to-transparent" />
+          <span className="absolute left-5 top-5 flex items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold uppercase tracking-widest text-white ring-1 ring-white/15 backdrop-blur">
             <Sparkles size={13} className="text-orange" /> Fact of the day
           </span>
         </div>
@@ -71,6 +72,7 @@ function RealFakePreview() {
 
   return (
     <section className="relative mt-28 overflow-hidden rounded-[2.5rem] border border-line bg-gradient-to-br from-accent/25 via-bg2 to-bg2 p-6 sm:p-12">
+      <span aria-hidden className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-accent2/60 to-transparent" />
       <span aria-hidden className="pointer-events-none absolute -right-6 -top-10 select-none font-display text-[12rem] font-bold leading-none text-fg/[0.04] sm:text-[20rem]">?!</span>
       <div className="relative grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:items-center">
         <div>
@@ -161,7 +163,7 @@ function TrendingRail() {
       <SectionHead eyebrow="Trending today" title="Discoveries people can't stop sharing" action={<LinkButton to="/discover" variant="ghost" size="sm" icon={<ArrowRight size={15} />}>Open feed</LinkButton>} />
       <div className="hide-scrollbar -mx-4 flex snap-x snap-mandatory gap-5 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6">
         {items.map((f, i) => (
-          <Link key={f.id} to={`/fact/${f.id}`} className="hover-lift group relative h-80 w-64 shrink-0 snap-start overflow-hidden rounded-3xl border border-line sm:w-72">
+          <Link key={f.id} to={`/fact/${f.id}`} className="hover-lift tile-glow sheen group relative h-80 w-64 shrink-0 snap-start overflow-hidden rounded-3xl border border-line sm:w-72">
             <Artwork cat={f.cat} seed={f.id} className="absolute inset-0 h-full w-full transition-transform duration-700 group-hover:scale-110" />
             <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
             <span className="absolute left-4 top-1 font-display text-8xl font-bold text-transparent" style={{ WebkitTextStroke: '2px rgb(255 255 255 / 0.75)' }}>{i + 1}</span>
@@ -189,11 +191,11 @@ function Categories() {
       <div className="grid auto-rows-[9.5rem] grid-cols-2 gap-4 md:grid-cols-4">
         {CATEGORIES.map((c, i) => (
           <Reveal key={c.id} index={i % 4} y={14} className={spans[i]}>
-            <Link to={`/library?cat=${c.id}`} className="hover-lift group relative block h-full overflow-hidden rounded-3xl border border-line">
+            <Link to={`/library?cat=${c.id}`} className="hover-lift tile-glow sheen group relative block h-full overflow-hidden rounded-3xl border border-line">
               <Artwork cat={c.id} className="absolute inset-0 h-full w-full transition-transform duration-700 group-hover:scale-110" />
               <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent" />
               <div className="absolute inset-0 flex flex-col justify-between p-4 text-white">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/35 backdrop-blur"><CatIcon cat={c.id} size={20} /></span>
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/35 ring-1 ring-white/15 backdrop-blur"><CatIcon cat={c.id} size={20} /></span>
                 <div>
                   <h3 className="font-display text-lg font-bold leading-tight sm:text-xl">{c.name}</h3>
                   <p className="text-xs text-white/75">{counts[c.id]} discoveries</p>
@@ -261,9 +263,9 @@ export default function Home() {
 
   return (
     <div>
-      <section className="hero-grid mx-auto grid min-h-[100svh] max-w-6xl items-center gap-12 px-4 pb-16 pt-28 sm:px-6 lg:grid-cols-[1.15fr_0.85fr]">
+      <section className="hero-grid relative isolate mx-auto grid min-h-[100svh] max-w-6xl items-center gap-12 px-4 pb-16 pt-28 sm:px-6 lg:grid-cols-[1.15fr_0.85fr]">
         <div>
-          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mb-6 inline-flex items-center gap-2 rounded-full border border-line bg-fg/5 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.22em] text-muted">
+          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mb-6 inline-flex items-center gap-2 rounded-full border border-line bg-fg/5 px-4 py-1.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.06)] text-xs font-semibold uppercase tracking-[0.22em] text-muted">
             <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full rounded-full bg-cyan" style={{ animation: 'pulse-ring 1.8s ease-out infinite' }} /><span className="relative h-2 w-2 rounded-full bg-cyan" /></span>
             <span><CountUp value={FACTS.length} duration={1.1} /> verified discoveries inside</span>
           </motion.div>
@@ -271,7 +273,7 @@ export default function Home() {
             {['Reality', 'is'].map((w, i) => (
               <motion.span key={w} className="mr-[0.22em] inline-block" initial={{ opacity: 0, y: 60 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + i * 0.08, duration: 0.7, ease: [0.2, 0.7, 0.2, 1] }}>{w}</motion.span>
             ))}
-            <motion.span className="text-gradient mr-[0.22em] inline-block italic" style={{ fontFamily: 'var(--font-serif)', fontWeight: 500 }} initial={{ opacity: 0, y: 60 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3, duration: 0.7, ease: [0.2, 0.7, 0.2, 1] }}>stranger</motion.span>
+            <motion.span className="hero-word mr-[0.14em] inline-block italic" style={{ fontFamily: 'var(--font-serif)', fontWeight: 500 }} initial={{ opacity: 0, y: 60 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3, duration: 0.7, ease: [0.2, 0.7, 0.2, 1] }}>stranger</motion.span>
             <br />
             {['than', 'you', 'think.'].map((w, i) => (
               <motion.span key={w} className="mr-[0.22em] inline-block" initial={{ opacity: 0, y: 60 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 + i * 0.08, duration: 0.7, ease: [0.2, 0.7, 0.2, 1] }}>{w}</motion.span>
@@ -285,7 +287,7 @@ export default function Home() {
               whileHover={{ scale: 1.04 }}
               whileTap={{ scale: 0.96 }}
               onClick={() => nav(`/fact/${randomUnseen().id}`)}
-              className="relative inline-flex items-center gap-3 rounded-2xl shadow-lg bg-accent px-10 py-5 font-display text-xl font-bold tracking-[0.2em] text-onaccent"
+              className="relative inline-flex items-center gap-3 rounded-2xl bg-accent bg-gradient-to-b from-white/15 to-transparent px-10 py-5 shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_14px_32px_-14px_var(--accent)] font-display text-xl font-bold tracking-[0.2em] text-onaccent"
             >
               <span className="absolute inset-0 -z-10 rounded-full bg-accent" style={{ animation: 'pulse-ring 2.4s ease-out infinite' }} />
               DISCOVER <ArrowRight size={22} />
@@ -296,6 +298,7 @@ export default function Home() {
           <p className="mt-5 text-sm text-muted">{discovered.length > 0 ? `You’ve uncovered ${discovered.length.toLocaleString()} of ${FACTS.length.toLocaleString()} so far.` : 'No account. No ads. Just curiosity.'}</p>
         </div>
         <FeaturedCard />
+        <div aria-hidden className="hero-backdrop"><i className="hb-grid" /><i className="hb-a" /><i className="hb-b" /></div>
       </section>
 
       <div className="border-y border-line py-4" aria-hidden="true">
@@ -331,6 +334,7 @@ export default function Home() {
 
         <Reveal as="section" y={26} className="relative mt-28 overflow-hidden rounded-[2.5rem] border border-line p-8 text-center sm:p-16">
           <div className="absolute inset-0 -z-10 bg-gradient-to-br from-accent/25 via-transparent to-cyan/10" />
+          <span aria-hidden className="pointer-events-none absolute inset-x-16 top-0 h-px bg-gradient-to-r from-transparent via-accent2/60 to-transparent" />
           <p className="font-serif text-2xl italic text-accent2">One more click…</p>
           <h2 className="display-l mx-auto mt-3 max-w-3xl">Every click teaches you something incredible.</h2>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
