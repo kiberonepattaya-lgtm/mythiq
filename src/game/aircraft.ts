@@ -44,7 +44,7 @@ const CD0 = 0.031
 const K_IND = 0.054
 const CM0 = 0.0
 const CMA = -0.89
-const CMQ = -14
+const CMQ = -18
 const CMDE = -1.28
 const CYB = -0.31
 const CYDR = 0.187
@@ -71,15 +71,16 @@ const CRASH_TIME = 4
 
 /** wheel and strike points in body axes (metres from the centre of gravity) */
 const WHEELS = [
-  { x: 1.45, y: -1.02, z: 0, k: 32000, c: 2600, nose: true },
-  { x: -0.38, y: -1.02, z: -1.25, k: 52000, c: 4200, nose: false },
-  { x: -0.38, y: -1.02, z: 1.25, k: 52000, c: 4200, nose: false },
+  { x: 1.45, y: -1.02, z: 0, k: 32000, c: 2600, nose: true, skid: false },
+  { x: -0.38, y: -1.02, z: -1.25, k: 52000, c: 4200, nose: false, skid: false },
+  { x: -0.38, y: -1.02, z: 1.25, k: 52000, c: 4200, nose: false, skid: false },
+  // the tail tie-down: over-rotating scrapes it along the ground (a hard tail strike is a crash)
+  { x: -5.6, y: 0.12, z: 0, k: 60000, c: 6000, nose: false, skid: true },
 ]
 const STRIKES: [number, number, number, string][] = [
   [-0.2, 0.95, -5.5, 'a wing tip hit the ground'],
   [-0.2, 0.95, 5.5, 'a wing tip hit the ground'],
   [2.35, -0.78, 0, 'the propeller struck the ground'],
-  [-5.9, 0.15, 0, 'the tail struck the ground'],
   [0.4, -0.72, 0, 'belly landing'],
 ]
 
@@ -87,7 +88,7 @@ export interface Wind { from: number; speed: number; x: number; z: number; baseF
 
 export function makeWind(seed = Math.random()): Wind {
   const from = seed * Math.PI * 2
-  const speed = 2 + ((seed * 7.3) % 1) * 7
+  const speed = 1.5 + ((seed * 7.3) % 1) * 4.5
   const w: Wind = { from, speed, x: 0, z: 0, baseFrom: from, baseSpeed: speed, t: seed * 100 }
   stepWind(w, 0)
   return w
@@ -139,6 +140,7 @@ export interface Aircraft {
   stall: boolean
   stallWarn: boolean
   stallSide: number
+  tailScrape: number
   surface: number
   refuel: boolean
   crashT: number
@@ -154,9 +156,9 @@ export interface Aircraft {
 export function makeAircraft(): Aircraft {
   return {
     pos: new Vector3(), vel: new Vector3(), q: new Quaternion(), w: new Vector3(),
-    elev: 0, ail: 0, rud: 0, brake: 0, trim: 0.03, thr: 0, power: 0, rpm: 0, fuel: 110, flaps: 0, flapPos: 0,
+    elev: 0, ail: 0, rud: 0, brake: 0, trim: 0.065, thr: 0, power: 0, rpm: 0, fuel: 110, flaps: 0, flapPos: 0,
     alpha: 0, beta: 0, ias: 0, vs: 0, agl: 0, gload: 1, heading: 0, pitch: 0, bank: 0, slip: 0,
-    onGround: true, airborneT: 0, wheelLoad: new Float32Array(3), stall: false, stallWarn: false, stallSide: 1, surface: 1,
+    onGround: true, airborneT: 0, wheelLoad: new Float32Array(3), stall: false, stallWarn: false, stallSide: 1, tailScrape: 0, surface: 1,
     refuel: false, crashT: 0, crashMsg: '', cloud: 0, turbX: 0, turbY: 0, turbZ: 0, touchdown: null,
   }
 }
@@ -274,7 +276,7 @@ export function stepAircraft(a: Aircraft, env: FlightEnv, inp: FlightInput, dt: 
 
   // ---- controls: keyboard-friendly smoothing toward the input (the surfaces move at a finite rate)
   const rate = (cur: number, want: number, r: number) => cur + clamp(want - cur, -r * dt, r * dt)
-  a.elev = rate(a.elev, clamp(inp.pitch, -1, 1), 3)
+  a.elev = rate(a.elev, clamp(inp.pitch, -1, 1), 2)
   a.ail = rate(a.ail, clamp(inp.roll, -1, 1), 4)
   a.rud = rate(a.rud, clamp(inp.yaw, -1, 1), 3)
   a.brake = inp.brake ? 1 : 0
@@ -368,7 +370,7 @@ export function stepAircraft(a: Aircraft, env: FlightEnv, inp: FlightInput, dt: 
     const CD = CD0 + flapCD + (1 - sigma) * K_IND * ge * clLin * clLin + sigma * 1.3 * sa * sa + 0.5 * beta * beta
     const CY = CYB * beta - CYDR * dr
     const Cl = CLB * beta + CLP * ph + CLR * rh + CLDA * da + CLDR * dr + sigma * 0.05 * a.stallSide - 0.0015 * a.power
-    const Cm = CM0 + flapCM + CMA * alpha + CMQ * qh + CMDE * de - 0.22 * sigma * Math.sign(alpha)
+    const Cm = CM0 + flapCM + CMA * alpha + CMQ * qh + CMDE * de - 0.4 * sigma * Math.sign(alpha)
     const Cn = CNB * beta + CNP * ph + CNR * rh + CNDA * da * 0.3 + CNDR * dr - 0.004 * a.power * clamp(1 - V / 55, 0, 1)
 
     // forces in body axes: lift ⟂ airflow in the symmetry plane, drag along it, side force along +z
@@ -399,7 +401,7 @@ export function stepAircraft(a: Aircraft, env: FlightEnv, inp: FlightInput, dt: 
     // ---- landing gear
     let anyWheel = false
     let paved = 0
-    for (let wi = 0; wi < 3; wi++) {
+    for (let wi = 0; wi < WHEELS.length; wi++) {
       const wh = WHEELS[wi]
       rW.set(wh.x, wh.y, wh.z).applyQuaternion(a.q)
       const px = a.pos.x + rW.x
@@ -407,7 +409,7 @@ export function stepAircraft(a: Aircraft, env: FlightEnv, inp: FlightInput, dt: 
       const pz = a.pos.z + rW.z
       const gy = heightAt(isl, px, pz)
       const comp = gy - py
-      a.wheelLoad[wi] = 0
+      if (wi < 3) a.wheelLoad[wi] = 0
       if (comp <= 0) continue
       if (gy < 0.2) { crash(a, env, 'ditched in the sea'); return }
       anyWheel = true
@@ -418,8 +420,12 @@ export function stepAircraft(a: Aircraft, env: FlightEnv, inp: FlightInput, dt: 
       if (-vyp > maxSink) maxSink = -vyp
       let N = wh.k * comp - wh.c * vyp
       if (N < 0) N = 0
-      if (comp > (wh.nose ? 0.3 : 0.36)) { crash(a, env, `hard landing, the ${wh.nose ? 'nose' : 'main'} gear collapsed`); return }
-      a.wheelLoad[wi] = N
+      if (wh.skid) {
+        if (comp > 0.3 || -vyp > 3.8) { crash(a, env, 'the tail struck the ground hard'); return }
+        if (!a.tailScrape) env.note('Tail strike! Ease the back pressure.')
+        a.tailScrape = 0.5
+      } else if (comp > (wh.nose ? 0.3 : 0.36)) { crash(a, env, `hard landing, the ${wh.nose ? 'nose' : 'main'} gear collapsed`); return }
+      if (wi < 3) a.wheelLoad[wi] = N
       const pv = pavedAt(isl, px, pz)
       if (pv) paved = pv
       // wheel direction (nose wheel steers with the rudder pedals, less at speed)
@@ -439,8 +445,8 @@ export function stepAircraft(a: Aircraft, env: FlightEnv, inp: FlightInput, dt: 
       const vRoll = tmp2.x * fwd.x + tmp2.z * fwd.z
       const vLat = tmp2.x * sx + tmp2.z * sz
       const muR = pv ? 0.02 : 0.07
-      const muB = !wh.nose && a.brake > 0 ? (pv ? 0.55 : 0.35) * a.brake : 0
-      const muL = pv ? 0.8 : 0.55
+      const muB = wh.skid ? 0.45 : !wh.nose && a.brake > 0 ? (pv ? 0.55 : 0.35) * a.brake : 0
+      const muL = wh.skid ? 0.45 : pv ? 0.8 : 0.55
       let fLong = -clamp(vRoll / 0.25, -1, 1) * (muR + muB) * N
       let fLat = -clamp(vLat / 0.3, -1, 1) * muL * N
       const cap = 0.85 * N
@@ -453,6 +459,7 @@ export function stepAircraft(a: Aircraft, env: FlightEnv, inp: FlightInput, dt: 
       Mo.add(tmp2)
     }
     if (anyWheel && !a.onGround && a.airborneT > 1.5) touched = true
+    if (a.tailScrape > 0) a.tailScrape -= h
     a.onGround = anyWheel
     a.surface = paved
 

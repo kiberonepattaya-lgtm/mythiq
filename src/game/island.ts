@@ -99,8 +99,8 @@ const smooth = (a: number, b: number, x: number) => {
 /* ------------------------------------ build ------------------------------------ */
 
 export const RUNWAY: Runway = { x0: -2600, x1: -1200, z: 400, width: 30, elev: 14, len: 1400 }
-const TAXI_Z = RUNWAY.z - 110
-const APRON = [-2050, -1750, TAXI_Z - 150, TAXI_Z - 12]
+export const TAXI_Z = RUNWAY.z - 110
+export const APRON = [-2050, -1750, TAXI_Z - 150, TAXI_Z - 12]
 
 function rawHeight(x: number, z: number): number {
   const ang = Math.atan2(z, x)
@@ -146,7 +146,14 @@ export function buildIsland(seed = 7): Island {
   }
   const isl: Island = {
     h, runway: R,
-    paved: new Float32Array([R.x0 + 80, R.x1 - 80, TAXI_Z - 8, TAXI_Z + 8, APRON[0], APRON[1], APRON[2], APRON[3]]),
+    paved: new Float32Array([
+      R.x0 + 80, R.x1 - 80, TAXI_Z - 8, TAXI_Z + 8,
+      APRON[0], APRON[1], APRON[2], APRON[3],
+      // connectors between the runway and the taxiway (both ends and the middle)
+      R.x0 + 72, R.x0 + 96, TAXI_Z, R.z,
+      R.x1 - 96, R.x1 - 72, TAXI_Z, R.z,
+      (R.x0 + R.x1) / 2 - 12, (R.x0 + R.x1) / 2 + 12, TAXI_Z, R.z,
+    ]),
     trees: new Float32Array(0), houses: [], clouds: [], rings: [], obstacles: new Map(),
   }
   const rand = rng(seed)

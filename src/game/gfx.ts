@@ -89,8 +89,8 @@ export class AutoQuality {
   }
 }
 
-export function makeRenderer(canvas: HTMLCanvasElement, antialias: boolean): THREE.WebGLRenderer {
-  const r = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: 'high-performance', stencil: false, alpha: false })
+export function makeRenderer(canvas: HTMLCanvasElement, antialias: boolean, logDepth = false): THREE.WebGLRenderer {
+  const r = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: 'high-performance', stencil: false, alpha: false, logarithmicDepthBuffer: logDepth })
   r.outputColorSpace = THREE.SRGBColorSpace
   r.toneMapping = THREE.ACESFilmicToneMapping
   r.toneMappingExposure = 1.05
@@ -182,6 +182,20 @@ export function puffTexture(): THREE.CanvasTexture {
   return texture(c, false, false)
 }
 
+/** a bright point with a soft halo: runway and approach lights */
+export function glowTexture(): THREE.CanvasTexture {
+  const S = 64
+  const [c, x] = canvas2d(S, S)
+  const g = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2)
+  g.addColorStop(0, 'rgba(255,255,255,1)')
+  g.addColorStop(0.18, 'rgba(255,255,255,0.9)')
+  g.addColorStop(0.45, 'rgba(255,255,255,0.25)')
+  g.addColorStop(1, 'rgba(255,255,255,0)')
+  x.fillStyle = g
+  x.fillRect(0, 0, S, S)
+  return texture(c, false, false)
+}
+
 /** soft dark ellipse for the contact shadow under a vehicle */
 export function blobTexture(): THREE.CanvasTexture {
   const S = 64
@@ -242,6 +256,7 @@ export function makeSky(radius: number, top: string, horizon: string, sunDir: TH
 /* ------------------------------------ billboards (smoke, spray, clouds) ------------------------------------ */
 
 const BB_VERT = `
+  #include <common>
   attribute vec3 iPos;
   attribute vec2 iSize;
   attribute float iAlpha;
@@ -250,6 +265,7 @@ const BB_VERT = `
   varying float vA;
   varying vec3 vC;
   #include <fog_pars_vertex>
+  #include <logdepthbuf_pars_vertex>
   void main() {
     vec4 mvPosition = modelViewMatrix * vec4(iPos, 1.0);
     float c = cos(iSize.y), s = sin(iSize.y);
@@ -259,6 +275,7 @@ const BB_VERT = `
     vUv = uv;
     vA = iAlpha;
     vC = iCol;
+    #include <logdepthbuf_vertex>
     #include <fog_vertex>
   }`
 const BB_FRAG = `
@@ -267,7 +284,9 @@ const BB_FRAG = `
   varying float vA;
   varying vec3 vC;
   #include <fog_pars_fragment>
+  #include <logdepthbuf_pars_fragment>
   void main() {
+    #include <logdepthbuf_fragment>
     vec4 t = texture2D(map, vUv);
     gl_FragColor = vec4(vC, t.a * vA);
     if (gl_FragColor.a < 0.004) discard;
@@ -290,7 +309,7 @@ export class Billboards {
   private aAlpha: THREE.InstancedBufferAttribute
   private aCol: THREE.InstancedBufferAttribute
 
-  constructor(max: number, map: THREE.Texture, blending: THREE.Blending = THREE.NormalBlending) {
+  constructor(max: number, map: THREE.Texture, blending: THREE.Blending = THREE.NormalBlending, fog = true) {
     this.max = max
     const base = new THREE.PlaneGeometry(1, 1)
     const geo = new THREE.InstancedBufferGeometry()
@@ -317,7 +336,7 @@ export class Billboards {
       fragmentShader: BB_FRAG,
       transparent: true,
       depthWrite: false,
-      fog: true,
+      fog,
       blending,
     })
     mat.uniforms.map.value = map
@@ -456,6 +475,8 @@ export function loft(sections: Section[], seg = 18): THREE.BufferGeometry {
     idx.push(capA, k, (k + 1) % seg)
     idx.push(capB, (rows - 1) * seg + ((k + 1) % seg), (rows - 1) * seg + k)
   }
+  // the winding above faces outward when the sections run towards +x; flip it when they run the other way
+  if (sections[rows - 1].x < sections[0].x) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.setIndex(idx)

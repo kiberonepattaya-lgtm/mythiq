@@ -31,7 +31,7 @@ export interface RunnerHost {
   voiceLine(): string
 }
 
-export interface Gamepad1 { steer: number; pitch: number; gas: number; brake: number; buttons: boolean[] }
+export interface Gamepad1 { steer: number; pitch: number; yaw: number; gas: number; brake: number; buttons: boolean[] }
 
 /** a game mode: steps its simulation, draws its scene and HUD */
 export interface Mode {
@@ -72,6 +72,7 @@ function readPad(): Gamepad1 | null {
       return {
         steer: dz(g.axes[0] ?? 0),
         pitch: dz(g.axes[1] ?? 0),
+        yaw: dz(g.axes[2] ?? 0),
         gas: g.buttons[7]?.value ?? 0,
         brake: g.buttons[6]?.value ?? 0,
         buttons: g.buttons.map((b) => b.pressed),
@@ -81,7 +82,7 @@ function readPad(): Gamepad1 | null {
   return null
 }
 
-export function startRunner(host: RunnerHost, makeMode: (q: QualityName, renderer: THREE.WebGLRenderer, touch: boolean) => Mode): Runner | null {
+export function startRunner(host: RunnerHost, makeMode: (q: QualityName, renderer: THREE.WebGLRenderer, touch: boolean) => Mode, logDepth = false): Runner | null {
   const isTouch = host.touchLift > 0
   let q: QualityName
   let renderer: THREE.WebGLRenderer
@@ -89,7 +90,7 @@ export function startRunner(host: RunnerHost, makeMode: (q: QualityName, rendere
     const probe = document.createElement('canvas').getContext('webgl2') ?? document.createElement('canvas').getContext('webgl')
     const guess = guessQuality(probe as WebGLRenderingContext | null, isTouch)
     q = host.quality === 'auto' ? guess : host.quality
-    renderer = makeRenderer(host.canvas, q === 'high')
+    renderer = makeRenderer(host.canvas, q === 'high', logDepth)
   } catch {
     return null
   }
@@ -148,7 +149,7 @@ export function startRunner(host: RunnerHost, makeMode: (q: QualityName, rendere
     prevTouch.box = t.box; prevTouch.cam = t.cam; prevTouch.cycle = t.cycle; prevTouch.flaps = t.flaps
     const pad = input.pad
     if (pad) {
-      const map: Record<number, string> = { 1: 'KeyB', 2: 'KeyT', 3: 'KeyC', 4: 'KeyZ', 5: 'KeyX', 9: 'Escape' }
+      const map: Record<number, string> = { 1: 'KeyB', 2: 'KeyT', 3: 'KeyC', 4: 'KeyG', 5: 'KeyX' }
       for (const [b, code] of Object.entries(map)) if (pad.buttons[+b] && !prevPadButtons[+b]) pressed.add(code)
       prevPadButtons = pad.buttons
     }

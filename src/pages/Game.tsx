@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { CircleDot, Flag, Gauge, MonitorCog, Pause, Plane, Play, PlaneLanding, RotateCcw, Timer, Trophy, Users, Volume2, VolumeX, X } from 'lucide-react'
+import { CircleDot, Flag, Gauge, Mic, MicOff, MonitorCog, Pause, Plane, Play, PlaneLanding, RotateCcw, Timer, Trophy, Users, Volume2, VolumeX, X } from 'lucide-react'
 import { Button, Chip, Eyebrow, Page } from '../components/ui'
 import { useRoute } from '../lib/router'
 import { usePrefs } from '../state/prefs'
@@ -14,7 +14,9 @@ import { COMPOUND, COMPOUNDS, type Compound } from '../game/f1'
 import type { QualityName, QualityPref } from '../game/gfx'
 import { makeTouch, startRunner, type Runner, type TouchState } from '../game/runner'
 import { makeF1Mode } from '../game/f1mode'
-import { LegacySession, type LegacySetup } from './GameLegacy'
+import { makePlaneMode } from '../game/planemode'
+import { useVoice } from '../lib/useVoice'
+import { matchCommand, type VoiceCommand } from '../lib/voice'
 
 /* ------------------------------------ settings & saved data ------------------------------------ */
 
@@ -31,6 +33,8 @@ const DEFAULT_SETUP: Setup = { vehicle: 'f1', mode: 'race', f1Laps: 5, compound:
 const DEFAULT_SAVED: Saved = { best: {}, xpDay: '', muted: false, setup: DEFAULT_SETUP }
 const XP_REWARD = 10
 const BEST_LAP = 'f1lap'
+const PLANE_RACE = 'plane:rings3d'
+const PLANE_LANDING = 'plane:landing'
 
 const asCompound = (v: unknown): Compound => (v === 'soft' || v === 'medium' || v === 'hard' ? v : 'medium')
 const asVehicle = (v: unknown, d: Vehicle): Vehicle => (v === 'f1' ? 'f1' : v === 'plane' || v === 'car' ? 'plane' : d)
@@ -101,10 +105,7 @@ export default function Game() {
 
   let body: ReactNode
   if (!playing) body = <Lobby setup={setup} setSetup={setSetup} onStart={start} />
-  else if (setup.vehicle === 'plane') {
-    const legacy: LegacySetup = { players: 1, kinds: ['plane', 'car'], mode: setup.mode === 'race' ? 'race' : 'free', laps: 1, f1Laps: 5, compounds: ['medium', 'medium'] }
-    body = <LegacySession key={run} setup={legacy} onExit={() => setPlaying(false)} onAgain={() => setRun((r) => r + 1)} />
-  } else body = <Session key={run} setup={setup} onSetup={updateSetup} onExit={() => setPlaying(false)} onAgain={() => setRun((r) => r + 1)} />
+  else body = <Session key={run} setup={setup} onSetup={updateSetup} onExit={() => setPlaying(false)} onAgain={() => setRun((r) => r + 1)} />
   return <Page>{body}</Page>
 }
 
@@ -234,6 +235,43 @@ function Lobby({ setup, setSetup, onStart }: { setup: Setup; setSetup: (s: Setup
   )
 }
 
+/* ------------------------------------ voice commands ------------------------------------ */
+
+// matchCommand forgives small typos but not sound-alikes, so the likely mishearings are listed too
+const VOICE_COMMON: VoiceCommand[] = [
+  { id: 'pause', phrases: ['pause', 'pause game', 'paws', 'pours', 'hold on', 'wait'] },
+  { id: 'resume', phrases: ['resume', 'continue', 'unpause', 'resume game', 'go on', 'play'] },
+  { id: 'restart', phrases: ['restart', 'start again', 'try again', 'reset', 'restart race'] },
+  { id: 'mute', phrases: ['mute', 'sound off', 'quiet'] },
+  { id: 'unmute', phrases: ['unmute', 'sound on'] },
+  { id: 'camera', phrases: ['camera', 'change camera', 'next camera', 'switch camera', 'change view', 'next view'] },
+  { id: 'cockpit', phrases: ['cockpit', 'cockpit view', 'onboard', 'inside view'] },
+  { id: 'chase', phrases: ['chase', 'chase camera', 'chase view', 'outside view'] },
+]
+const VOICE_F1: VoiceCommand[] = [
+  { id: 'pit', phrases: ['pit stop', 'box box', 'box', 'pit', 'pits', 'box this lap', 'pit this lap', 'boxbox', 'books books', 'pitstop'] },
+  { id: 'pit-cancel', phrases: ['cancel pit', 'stay out', 'no pit', 'cancel box', 'cancel the pit stop'] },
+  { id: 'drs', phrases: ['drs', 'd r s', 'drs open', 'open drs', 'deers', 'the rs', 'overtake'] },
+  { id: 'soft', phrases: ['soft', 'softs', 'soft tyres', 'soft tires', 'soft tyre'] },
+  { id: 'medium', phrases: ['medium', 'mediums', 'medium tyres', 'medium tires'] },
+  { id: 'hard', phrases: ['hard', 'hards', 'hard tyres', 'hard tires'] },
+]
+const VOICE_PLANE: VoiceCommand[] = [
+  { id: 'throttle-up', phrases: ['throttle up', 'more power', 'power up', 'more throttle', 'increase throttle', 'faster'] },
+  { id: 'throttle-down', phrases: ['throttle down', 'less power', 'power down', 'less throttle', 'reduce throttle', 'reduce power', 'slower'] },
+  { id: 'full', phrases: ['full throttle', 'full power', 'max power', 'maximum power', 'takeoff power'] },
+  { id: 'idle', phrases: ['idle', 'throttle idle', 'cut power', 'cut throttle', 'power off', 'idol'] },
+  { id: 'flaps', phrases: ['flaps', 'flaps down', 'extend flaps', 'more flaps', 'flap', 'flops'] },
+  { id: 'flaps-up', phrases: ['flaps up', 'retract flaps', 'flaps in', 'no flaps', 'flops up'] },
+  { id: 'brakes', phrases: ['brakes', 'brake', 'breaks', 'apply brakes', 'wheel brakes'] },
+]
+const VOICE_LABEL: Record<string, string> = {
+  pause: 'Pause', resume: 'Resume', restart: 'Restart', mute: 'Mute', unmute: 'Sound on', camera: 'Next camera', cockpit: 'Cockpit view',
+  chase: 'Chase view', pit: 'Box, box', 'pit-cancel': 'Pit stop cancelled', drs: 'DRS', soft: 'Soft tyres next', medium: 'Medium tyres next',
+  hard: 'Hard tyres next', 'throttle-up': 'Throttle up', 'throttle-down': 'Throttle down', full: 'Full throttle', idle: 'Throttle idle',
+  flaps: 'Flaps down one step', 'flaps-up': 'Flaps up one step', brakes: 'Brakes',
+}
+
 /* ------------------------------------ playing ------------------------------------ */
 
 interface Result { title: string; big: string; lines: string[]; xp: number; fail: boolean }
@@ -276,6 +314,7 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
   const [quality, setQualityName] = useState<QualityName | null>(null)
   const [failed, setFailed] = useState(false)
   const touch = useRef<TouchState>(makeTouch())
+  const voiceLine = useRef<{ text: string; until: number }>({ text: '', until: 0 })
   const pausedRef = useRef(false)
   const doneRef = useRef(false)
   const live = useRef({ prefs, dispatch, muted })
@@ -302,6 +341,26 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
     })
   }, [])
 
+  // ---- voice commands
+  const commands = useMemo(() => [...VOICE_COMMON, ...(f1 ? VOICE_F1 : VOICE_PLANE)], [f1])
+  const onHeard = (text: string, alts: string[]) => {
+    let m = null
+    for (const t of [text, ...alts]) { m = matchCommand(t, commands); if (m) break }
+    const show = (line: string) => { voiceLine.current = { text: line, until: performance.now() + 3200 } }
+    if (!m) { show(`Voice: "${text}" is not a command`); return }
+    show(`Voice: ${VOICE_LABEL[m.id] ?? m.id}`)
+    setAnnounce(`Voice command: ${VOICE_LABEL[m.id] ?? m.id}.`)
+    if (m.id === 'pause') { if (!doneRef.current) setPaused(true) }
+    else if (m.id === 'resume') setPaused(false)
+    else if (m.id === 'restart') onAgain()
+    else if (m.id === 'mute') { if (!muted) toggleMute() }
+    else if (m.id === 'unmute') { if (muted) toggleMute() }
+    else runnerRef.current?.command(m.id)
+  }
+  const voice = useVoice({ continuous: true, onFinal: onHeard })
+  const voiceToggle = useRef(voice.toggle)
+  voiceToggle.current = voice.toggle
+
   const chooseQuality = (qv: QualityPref) => {
     onSetup({ ...setup, quality: qv })
     runnerRef.current?.setQuality(qv)
@@ -326,6 +385,7 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
         return
       }
       if (e.code === 'KeyM' && !e.repeat) { toggleMute(); e.preventDefault(); return }
+      if (e.code === 'KeyV' && !e.repeat) { voiceToggle.current(); e.preventDefault(); return }
       if (pausedRef.current || doneRef.current) return
       if (HANDLED.has(e.code)) {
         keys[e.code] = true
@@ -355,7 +415,7 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
         return L.prefs.sfx && !L.prefs.focus && !L.muted && !pausedRef.current ? L.prefs.volume * (L.prefs.sfxVolume ?? 1) : 0
       },
       onQuality: (n: QualityName) => setQualityName(n),
-      voiceLine: () => '',
+      voiceLine: () => (performance.now() < voiceLine.current.until ? voiceLine.current.text : ''),
     }
 
     const reward = (): number => {
@@ -371,6 +431,30 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
       return xp
     }
 
+    const planeMode = makePlaneMode(host, setup.mode, {
+      finish: (r) => {
+        doneRef.current = true
+        clearKeys()
+        const saved = readSaved()
+        const lines = [...r.lines]
+        if (r.kind === 'race') {
+          const ms = Math.round(r.time * 1000)
+          const prev = saved.best[PLANE_RACE]
+          if (prev === undefined || ms < prev) { saved.best = { ...saved.best, [PLANE_RACE]: ms }; lines.unshift(prev ? `New best time! Old best: ${fmtTime(prev / 1000)}.` : 'First ring-race time saved on this device.') }
+          else lines.unshift(`Your best ring-race time is ${fmtTime(prev / 1000)}.`)
+          emitQuest({ type: 'race-finish', ms, laps: 1, players: 1 })
+        } else {
+          const prev = saved.best[PLANE_LANDING]
+          if (prev === undefined || r.score > prev) saved.best = { ...saved.best, [PLANE_LANDING]: r.score }
+          if (prev !== undefined) lines.push(`Best landing score: ${Math.max(prev, r.score)}.`)
+        }
+        save(STORE, saved)
+        const xp = reward()
+        if (!live.current.prefs.focus && r.score >= 65) celebrate({ kind: 'finish' })
+        audio.sfx('win')
+        setResult({ title: r.kind === 'race' ? 'Ring race complete!' : 'Landed!', big: r.kind === 'race' ? fmtTime(r.time) : `${r.score} / 100`, lines, xp, fail: false })
+      },
+    })
     const makeMode = makeF1Mode(host, { mode: setup.mode === 'free' ? 'free' : 'race', laps: setup.f1Laps, compound: setup.compound, opponents: setup.opponents }, {
       lap: (lapSec) => {
         audio.sfx('coin')
@@ -411,7 +495,7 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
         })
       },
     })
-    const runner = startRunner(host, makeMode)
+    const runner = f1 ? startRunner(host, makeMode) : startRunner(host, planeMode, true)
     if (!runner) setFailed(true)
     runnerRef.current = runner
     setAnnounce(f1 ? 'Loading the circuit…' : 'Loading the island…')
@@ -426,7 +510,7 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const modeLabel = f1 ? (setup.mode === 'race' ? `Grand Prix · ${setup.f1Laps} laps · ${setup.opponents + 1} cars` : 'F1 practice') : 'Flight'
+  const modeLabel = f1 ? (setup.mode === 'race' ? `Grand Prix · ${setup.f1Laps} laps · ${setup.opponents + 1} cars` : 'F1 practice') : setup.mode === 'race' ? 'Ring race' : setup.mode === 'landing' ? 'Landing challenge' : 'Free flight'
   const soundOff = !prefs.sfx || prefs.focus
 
   return createPortal(
@@ -438,6 +522,9 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setPaused(!paused)} disabled={!!result} icon={paused ? <Play size={15} /> : <Pause size={15} />} aria-label={paused ? 'Resume the game' : 'Pause the game'}>{paused ? 'Resume' : 'Pause'}</Button>
+          {voice.supported && (
+            <Button variant={voice.listening ? 'primary' : 'outline'} size="sm" onClick={voice.toggle} icon={voice.listening ? <Mic size={15} /> : <MicOff size={15} />} aria-pressed={voice.listening} aria-label={voice.listening ? 'Stop voice commands' : 'Start voice commands'} title={f1 ? 'Say: box box, DRS, soft / medium / hard, camera, pause, resume, restart' : 'Say: full throttle, throttle up / down, idle, flaps, flaps up, brakes, camera, pause, resume, restart'}>{voice.listening ? 'Listening' : 'Voice'}</Button>
+          )}
           <Button variant="outline" size="sm" onClick={toggleMute} icon={muted ? <VolumeX size={15} /> : <Volume2 size={15} />} aria-pressed={muted} aria-label={muted ? 'Unmute game sound' : 'Mute game sound'} title={soundOff ? 'Game sound is off in Settings or Focus mode' : undefined}>{muted ? 'Unmute' : 'Mute'}</Button>
           <Button variant="outline" size="sm" onClick={onExit} icon={<X size={15} />} aria-label="Leave the game and go back to the lobby">Lobby</Button>
         </div>
@@ -463,20 +550,38 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
               <Hold field="left" touch={touch}>◀</Hold>
               <Hold field="right" touch={touch}>▶</Hold>
             </div>
-            <div className="gm-pad-group">
-              <div className="flex flex-col gap-2">
-                <Hold field="boost" touch={touch} className="gm-tbtn-sm gm-tbtn-drs">DRS</Hold>
-                <Hold field="box" touch={touch} className="gm-tbtn-sm">BOX</Hold>
+            {f1 ? (
+              <div className="gm-pad-group">
+                <div className="flex flex-col gap-2">
+                  <Hold field="boost" touch={touch} className="gm-tbtn-sm gm-tbtn-drs">DRS</Hold>
+                  <Hold field="box" touch={touch} className="gm-tbtn-sm">BOX</Hold>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Hold field="cam" touch={touch} className="gm-tbtn-sm">CAM</Hold>
+                  <Hold field="cycle" touch={touch} className="gm-tbtn-sm">TYRE</Hold>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Hold field="up" touch={touch}>GAS</Hold>
+                  <Hold field="down" touch={touch}>BRAKE</Hold>
+                </div>
               </div>
-              <div className="flex flex-col gap-2">
-                <Hold field="cam" touch={touch} className="gm-tbtn-sm">CAM</Hold>
-                <Hold field="cycle" touch={touch} className="gm-tbtn-sm">TYRE</Hold>
+            ) : (
+              <div className="gm-pad-group">
+                <div className="flex flex-col gap-2">
+                  <Hold field="cam" touch={touch} className="gm-tbtn-sm">CAM</Hold>
+                  <Hold field="flaps" touch={touch} className="gm-tbtn-sm">FLAPS</Hold>
+                  <Hold field="boost" touch={touch} className="gm-tbtn-sm">BRAKE</Hold>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Hold field="thrUp" touch={touch} className="gm-tbtn-sm gm-tbtn-thr">THR+</Hold>
+                  <Hold field="thrDown" touch={touch} className="gm-tbtn-sm gm-tbtn-thr">THR−</Hold>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Hold field="down" touch={touch}>NOSE▲</Hold>
+                  <Hold field="up" touch={touch}>NOSE▼</Hold>
+                </div>
               </div>
-              <div className="flex flex-col gap-2">
-                <Hold field="up" touch={touch}>GAS</Hold>
-                <Hold field="down" touch={touch}>BRAKE</Hold>
-              </div>
-            </div>
+            )}
           </div>
         )}
 
@@ -517,8 +622,13 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
       </div>
 
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
+      {voice.error && <p className="mt-2 text-sm text-orange" role="alert">{voice.error}</p>}
+      {voice.listening && voice.interim && <p className="mt-2 text-sm text-muted" aria-hidden="true">Hearing: “{voice.interim}”</p>}
       <p className="mt-3 text-sm text-muted">
-        <Key>W</Key><Key>A</Key><Key>S</Key><Key>D</Key> drive · <Key>Space</Key> DRS · <Key>B</Key> box · <Key>T</Key> tyres · <Key>C</Key> camera · <Key>M</Key> mute · <Key>Esc</Key> pause
+        {f1
+          ? <><Key>W</Key><Key>A</Key><Key>S</Key><Key>D</Key> drive · <Key>Space</Key> DRS · <Key>B</Key> box · <Key>T</Key> tyres · <Key>C</Key> camera</>
+          : <><Key>S</Key>/<Key>W</Key> pitch · <Key>A</Key><Key>D</Key> roll · <Key>Q</Key><Key>E</Key> rudder · <Key>R</Key>/<Key>F</Key> throttle · <Key>X</Key>/<Key>G</Key> flaps · <Key>T</Key>/<Key>Y</Key> trim · <Key>Space</Key> brakes · <Key>C</Key> camera</>}
+        {' '}· <Key>M</Key> mute · <Key>V</Key> voice · <Key>Esc</Key> pause
         {soundOff ? ' · Game sound is off (Settings or Focus mode).' : ''}
       </p>
     </div>,

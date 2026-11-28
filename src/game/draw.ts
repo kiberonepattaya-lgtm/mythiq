@@ -1,5 +1,5 @@
-// Fly & Drive: small shared drawing helpers (HUD glass cards, cached glow sprites, fonts).
-// Used by render.ts, planehud.ts and f1render.ts. Nothing here allocates per frame once the caches are warm.
+// Fly & Drive 3D: small shared drawing helpers (HUD glass cards, cached glow sprites, fonts).
+// Used by the F1 HUD (f1hud.ts) and the aircraft instruments (instruments.ts). No allocation per frame once warm.
 
 export const FONT = '"Space Grotesk", "Segoe UI", system-ui, sans-serif'
 export const TAU = Math.PI * 2
