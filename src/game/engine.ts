@@ -1,13 +1,20 @@
-// Fly & Drive: arcade physics and race rules. No DOM, no canvas, no allocation inside stepGame().
-// Everything is deliberately simple and forgiving: nobody crashes, nobody dies, vehicles just bump each other.
+// Fly & Drive: game rules and the car physics. No DOM, no canvas, no allocation inside stepGame().
+// The plane's flight model lives in flight.ts and the F1 car, circuit and pit lane in f1.ts; this file wires them up.
+// Cars only bump each other; planes can crash (and are put back on the runway); F1 cars hit barriers.
 
 import { RING_COUNT, T_GRASS, T_ROAD, WORLD, buildWorld, terrainAt, type World } from './world'
+import { U, makeFlight, makeWind, placeOnRunway, stepPlane, stepWind, type Flight, type Wind } from './flight'
+import { collideF1, getCircuit, makeF1Car, placeF1, stepF1, type Circuit, type Compound, type F1Car } from './f1'
 
-export type Kind = 'plane' | 'car'
+export type Kind = 'plane' | 'car' | 'f1'
 export type Mode = 'free' | 'race'
 export type Phase = 'countdown' | 'racing' | 'done'
 
-export interface Controls { steer: number; throttle: number; boost: boolean }
+/**
+ * steer: -1 left .. 1 right. throttle: the up/down axis (car and F1: gas / brake; plane: push / pull the yoke).
+ * boost: car boost, F1 DRS, plane wheel brakes. lever: plane throttle lever (+1 more, -1 less). cycle: F1 next pit tyre.
+ */
+export interface Controls { steer: number; throttle: number; boost: boolean; lever: number; cycle: boolean }
 
 export interface GameConfig {
   players: 1 | 2
@@ -16,6 +23,10 @@ export interface GameConfig {
   laps: number
   /** true in Focus mode / reduced motion: no drifting clouds, no contrails */
   calm: boolean
+  /** F1 starting tyres per player */
+  compounds?: [Compound, Compound]
+  /** on-screen touch buttons cover the bottom of the view: keep HUD instruments above them */
+  touch?: boolean
   seed?: number
 }
 
@@ -27,12 +38,8 @@ export const RING_HIT = 82
 const BUMP = 170
 const KNOCK_MAX = 260
 
-const PLANE_CRUISE = 250
-const PLANE_THROTTLE = 80
-const PLANE_BOOST = 170
-const PLANE_TURN = 2.1
-const BOOST_TIME = { plane: 1.2, car: 1.0 }
-const BOOST_COOLDOWN = { plane: 4.5, car: 4 }
+const BOOST_TIME = 1.0
+export const BOOST_COOLDOWN = 4
 
 const CAR_ACCEL = 380
 const CAR_TURN = 2.7
@@ -51,7 +58,7 @@ export interface Vehicle {
   vx: number
   vy: number
   heading: number
-  /** forward speed */
+  /** forward speed (world units/s; × 0.45 = km/h) */
   speed: number
   /** sideways slide (cars) */
   lat: number
@@ -71,6 +78,10 @@ export interface Vehicle {
   trailN: number
   trailI: number
   trailT: number
+  /** flight model state (planes only) */
+  air: Flight | null
+  /** F1 car state (F1 only) */
+  f1: F1Car | null
 }
 
 export interface Game {
@@ -89,29 +100,45 @@ export interface Game {
   ringEv: number
   bumpEv: boolean
   bumpCd: number
+  wind: Wind
+  /** the F1 circuit when this is an F1 session, else null */
+  circuit: Circuit | null
+  /** bit i = player i completed an F1 lap (page reads and clears) */
+  lapEv: number
+  /** latest message for screen readers; noteEv counts up when it changes */
+  note: string
+  noteEv: number
 }
 
 const PLAYER_COLORS = ['#ff7a45', '#3fb8ff']
 const PLAYER_NAMES = ['Player 1', 'Player 2']
 
-function makeVehicle(world: World, i: number, kind: Kind): Vehicle {
+function makeVehicle(world: World, i: number, kind: Kind, compound: Compound): Vehicle {
   const x = world.starts[i * 3]
   const y = world.starts[i * 3 + 1]
   return {
     kind, name: PLAYER_NAMES[i], color: PLAYER_COLORS[i], x, y, vx: 0, vy: 0, heading: world.starts[i * 3 + 2],
-    speed: kind === 'plane' ? PLANE_CRUISE : 0, lat: 0, kx: 0, ky: 0, bank: 0, boostT: 0, boostCd: 0, terrain: T_ROAD,
+    speed: 0, lat: 0, kx: 0, ky: 0, bank: 0, boostT: 0, boostCd: 0, terrain: T_ROAD,
     camX: x, camY: y, collected: 0, finished: false, finishTime: 0,
     trail: new Float32Array(TRAIL * 2), trailN: 0, trailI: 0, trailT: 0,
+    air: kind === 'plane' ? makeFlight() : null,
+    f1: kind === 'f1' ? makeF1Car(compound) : null,
   }
 }
 
+/** true when the setup is an F1 session (F1 runs on its own circuit, so every player drives an F1 car) */
+export const isF1 = (cfg: Pick<GameConfig, 'players' | 'kinds'>) => cfg.kinds[0] === 'f1' || (cfg.players === 2 && cfg.kinds[1] === 'f1')
+
 export function createGame(cfg: GameConfig): Game {
   const world = buildWorld(cfg.seed ?? 7)
+  const f1 = isF1(cfg)
+  const circuit = f1 ? getCircuit() : null
   const vehicles: Vehicle[] = []
   for (let i = 0; i < cfg.players; i++) {
-    const v = makeVehicle(world, i, cfg.kinds[i])
-    v.vx = Math.cos(v.heading) * v.speed
-    v.vy = Math.sin(v.heading) * v.speed
+    const kind: Kind = f1 ? 'f1' : cfg.kinds[i] === 'f1' ? 'car' : cfg.kinds[i]
+    const v = makeVehicle(world, i, kind, cfg.compounds?.[i] ?? 'medium')
+    if (kind === 'plane') placeOnRunway(world, v, i)
+    else if (kind === 'f1' && circuit) placeF1(circuit, v, i, false)
     vehicles.push(v)
   }
   const race = cfg.mode === 'race'
@@ -120,6 +147,7 @@ export function createGame(cfg: GameConfig): Game {
     phase: race ? 'countdown' : 'racing', countdown: race ? 3.4 : 0,
     time: 0, clock: 0, total: RING_COUNT * Math.max(1, Math.min(3, Math.round(cfg.laps))),
     winner: -1, ringEv: 0, bumpEv: false, bumpCd: 0,
+    wind: makeWind(), circuit, lapEv: 0, note: '', noteEv: 0,
   }
 }
 
@@ -128,26 +156,10 @@ const wrap = (h: number) => (h > Math.PI ? h - Math.PI * 2 : h < -Math.PI ? h + 
 
 function startBoost(v: Vehicle, want: boolean, dt: number) {
   if (want && v.boostCd <= 0) {
-    v.boostT = BOOST_TIME[v.kind]
-    v.boostCd = BOOST_COOLDOWN[v.kind]
+    v.boostT = BOOST_TIME
+    v.boostCd = BOOST_COOLDOWN
   }
   if (v.boostCd > 0) v.boostCd -= dt
-}
-
-function movePlane(v: Vehicle, c: Controls, dt: number) {
-  const steer = clamp(c.steer, -1, 1)
-  const thr = clamp(c.throttle, -1, 1)
-  startBoost(v, c.boost, dt)
-  const boosting = v.boostT > 0
-  if (boosting) v.boostT -= dt
-  const target = PLANE_CRUISE + thr * PLANE_THROTTLE + (boosting ? PLANE_BOOST : 0)
-  v.speed += (target - v.speed) * Math.min(1, (boosting ? 4 : 1.6) * dt)
-  const frac = clamp(v.speed / (PLANE_CRUISE + PLANE_THROTTLE), 0, 1.4)
-  v.heading = wrap(v.heading + steer * PLANE_TURN * (1 - 0.22 * frac) * dt)
-  v.bank += (-steer * 0.6 - v.bank) * Math.min(1, 6 * dt)
-  v.vx = Math.cos(v.heading) * v.speed
-  v.vy = Math.sin(v.heading) * v.speed
-  v.lat = 0
 }
 
 function moveCar(w: World, v: Vehicle, c: Controls, dt: number) {
@@ -199,7 +211,7 @@ function integrate(v: Vehicle, dt: number, decay: number, calm: boolean) {
   const hi = WORLD - MARGIN
   if (v.x < lo) { v.x = lo; bounceX(v) } else if (v.x > hi) { v.x = hi; bounceX(v) }
   if (v.y < lo) { v.y = lo; bounceY(v) } else if (v.y > hi) { v.y = hi; bounceY(v) }
-  if (v.kind === 'plane' && !calm) {
+  if (v.kind === 'plane' && !calm && v.air && !v.air.onGround) {
     v.trailT += dt
     if (v.trailT > 0.05) {
       v.trailT = 0
@@ -252,16 +264,27 @@ function collide(g: Game) {
   if (g.bumpCd <= 0) { g.bumpEv = true; g.bumpCd = 0.35 }
 }
 
+/** an aircraft in the air passes over everything, and a wreck is not bumped around */
+const bumpable = (v: Vehicle) => !v.air || (v.air.onGround && v.air.crashT <= 0)
+
 /** Advances the game by one fixed step. `ctl[i]` is player i's input. */
 export function stepGame(g: Game, rawDt: number, ctl: readonly Controls[]) {
   const dt = rawDt > 0 ? Math.min(rawDt, 0.1) : 0
   g.clock += dt
   const calm = g.cfg.calm
+  stepWind(g.wind, dt)
   if (!calm) {
+    // clouds drift with the wind (a little slower than the air itself, so they stay around longer)
     const c = g.world.clouds
+    const wx = g.wind.vx * U * 0.6
+    const wy = g.wind.vy * U * 0.6
     for (let i = 0; i < c.length; i += 4) {
-      c[i] += c[i + 3] * dt
+      c[i] += wx * dt
+      c[i + 1] += wy * dt
       if (c[i] > WORLD + 200) c[i] = -200
+      else if (c[i] < -200) c[i] = WORLD + 200
+      if (c[i + 1] > WORLD + 200) c[i + 1] = -200
+      else if (c[i + 1] < -200) c[i + 1] = WORLD + 200
     }
   }
   if (g.bumpCd > 0) g.bumpCd -= dt
@@ -279,17 +302,30 @@ export function stepGame(g: Game, rawDt: number, ctl: readonly Controls[]) {
     const v = vs[i]
     const c = ctl[i]
     if (v.finished) { v.speed *= 0.98; continue }
-    if (v.kind === 'plane') movePlane(v, c, dt)
+    if (v.kind === 'f1') { stepF1(g, v, i, c, dt); continue }
+    if (v.kind === 'plane') stepPlane(g, v, i, c, dt)
     else moveCar(g.world, v, c, dt)
     integrate(v, dt, decay, calm)
   }
-  if (vs.length === 2) collide(g)
+  if (vs.length === 2) {
+    if (vs[0].f1 && vs[1].f1) collideF1(g, vs[0], vs[1])
+    else if (bumpable(vs[0]) && bumpable(vs[1])) collide(g)
+  }
 
-  if (g.cfg.mode === 'race') {
+  if (g.circuit) {
+    // every F1 car retired (out of fuel) and nobody finished: the race is over without a winner
+    if (g.cfg.mode === 'race' && g.winner < 0 && g.phase === 'racing') {
+      let all = true
+      for (let i = 0; i < vs.length; i++) if (!vs[i].finished) all = false
+      if (all) g.phase = 'done'
+    }
+  } else if (g.cfg.mode === 'race') {
     const rings = g.world.rings
     for (let i = 0; i < vs.length; i++) {
       const v = vs[i]
       if (v.finished) continue
+      // a plane has to fly through the ring, not taxi through it
+      if (v.air && (v.air.onGround || v.air.crashT > 0)) continue
       const k = (v.collected % RING_COUNT) * 2
       const dx = v.x - rings[k]
       const dy = v.y - rings[k + 1]
@@ -319,4 +355,12 @@ export function fmtTime(sec: number): string {
   const m = Math.floor(s / 60)
   const r = s - m * 60
   return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`
+}
+
+/** m:ss.mmm for lap times */
+export function fmtLap(sec: number): string {
+  if (!(sec > 0)) return '-:--.---'
+  const m = Math.floor(sec / 60)
+  const r = sec - m * 60
+  return `${m}:${r < 10 ? '0' : ''}${r.toFixed(3)}`
 }

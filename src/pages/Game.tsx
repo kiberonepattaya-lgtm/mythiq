@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Car, Flag, Gamepad2, Pause, Play, Plane, RotateCcw, Timer, Trophy, Users, Volume2, VolumeX, X } from 'lucide-react'
+import { CircleDot, Flag, Gauge, MonitorCog, Pause, Plane, Play, PlaneLanding, RotateCcw, Timer, Trophy, Users, Volume2, VolumeX, X } from 'lucide-react'
 import { Button, Chip, Eyebrow, Page } from '../components/ui'
 import { useRoute } from '../lib/router'
 import { usePrefs } from '../state/prefs'
@@ -9,31 +9,46 @@ import { audio } from '../lib/audio'
 import { celebrate, useCalm } from '../lib/fx'
 import { load, save } from '../lib/storage'
 import { emitQuest } from '../data/quests'
-import { createGame, fmtTime, stepGame, type Controls, type Kind, type Mode } from '../game/engine'
-import { createScene, drawGame } from '../game/render'
-import { createHum, type Hum } from '../game/hum'
+import { fmtLap, fmtTime } from '../game/fmt'
+import { COMPOUND, COMPOUNDS, type Compound } from '../game/f1'
+import type { QualityName, QualityPref } from '../game/gfx'
+import { makeTouch, startRunner, type Runner, type TouchState } from '../game/runner'
+import { makeF1Mode } from '../game/f1mode'
+import { LegacySession, type LegacySetup } from './GameLegacy'
 
 /* ------------------------------------ settings & saved data ------------------------------------ */
 
-interface Setup { players: 1 | 2; kinds: [Kind, Kind]; mode: Mode; laps: number }
+type Vehicle = 'f1' | 'plane'
+type Mode = 'race' | 'free' | 'landing'
+interface Setup { vehicle: Vehicle; mode: Mode; f1Laps: number; compound: Compound; opponents: number; quality: QualityPref }
 interface Saved { best: Record<string, number>; xpDay: string; muted: boolean; setup: Setup }
 
 const STORE = 'mythiq:game:v1'
-const DEFAULT_SETUP: Setup = { players: 1, kinds: ['plane', 'car'], mode: 'race', laps: 1 }
+const F1_LAPS = [3, 5, 10]
+const OPPONENTS = [0, 3, 5, 7]
+const QUALITIES: QualityPref[] = ['auto', 'low', 'medium', 'high']
+const DEFAULT_SETUP: Setup = { vehicle: 'f1', mode: 'race', f1Laps: 5, compound: 'medium', opponents: 5, quality: 'auto' }
 const DEFAULT_SAVED: Saved = { best: {}, xpDay: '', muted: false, setup: DEFAULT_SETUP }
-const STEP = 1 / 60
 const XP_REWARD = 10
+const BEST_LAP = 'f1lap'
 
-const asKind = (v: unknown, d: Kind): Kind => (v === 'plane' || v === 'car' ? v : d)
+const asCompound = (v: unknown): Compound => (v === 'soft' || v === 'medium' || v === 'hard' ? v : 'medium')
+const asVehicle = (v: unknown, d: Vehicle): Vehicle => (v === 'f1' ? 'f1' : v === 'plane' || v === 'car' ? 'plane' : d)
 
-function cleanSetup(s: Partial<Setup> | undefined): Setup {
-  const k = Array.isArray(s?.kinds) ? s.kinds : []
-  const laps = Number(s?.laps)
+function cleanSetup(s: Partial<Setup> & { kinds?: unknown; compounds?: unknown } | undefined): Setup {
+  const legacyKind = Array.isArray(s?.kinds) ? s.kinds[0] : undefined
+  const legacyComp = Array.isArray(s?.compounds) ? s.compounds[0] : undefined
+  const vehicle = asVehicle(s?.vehicle ?? legacyKind, 'f1')
+  const f1Laps = Number(s?.f1Laps)
+  const opp = Number(s?.opponents)
+  const mode: Mode = s?.mode === 'free' ? 'free' : s?.mode === 'landing' && vehicle === 'plane' ? 'landing' : 'race'
   return {
-    players: s?.players === 2 ? 2 : 1,
-    kinds: [asKind(k[0], 'plane'), asKind(k[1], 'car')],
-    mode: s?.mode === 'free' ? 'free' : 'race',
-    laps: laps >= 1 && laps <= 3 ? Math.round(laps) : 1,
+    vehicle,
+    mode,
+    f1Laps: F1_LAPS.includes(f1Laps) ? f1Laps : 5,
+    compound: asCompound(s?.compound ?? legacyComp),
+    opponents: OPPONENTS.includes(opp) ? opp : 5,
+    quality: QUALITIES.includes(s?.quality as QualityPref) ? (s?.quality as QualityPref) : 'auto',
   }
 }
 
@@ -47,22 +62,19 @@ function readSaved(): Saved {
   }
 }
 
-/** Lobby options from a link such as #/game?mode=race&players=2 (used by "Host a game" in the chat). */
+/** Lobby options from a link such as #/game?mode=race&v1=f1 (used by "Host a game" in the chat). */
 function fromQuery(q: URLSearchParams, base: Setup): Setup {
   const mode = q.get('mode')
-  const pl = q.get('players')
-  const laps = parseInt(q.get('laps') ?? '', 10)
-  return {
-    mode: mode === 'free' || mode === 'race' ? mode : base.mode,
-    players: pl === '1' ? 1 : pl === '2' ? 2 : base.players,
-    laps: laps >= 1 && laps <= 3 ? laps : base.laps,
-    kinds: [asKind(q.get('v1'), base.kinds[0]), asKind(q.get('v2'), base.kinds[1])],
-  }
+  const vehicle = asVehicle(q.get('v1') ?? q.get('vehicle'), base.vehicle)
+  return cleanSetup({
+    ...base,
+    vehicle,
+    mode: mode === 'free' || mode === 'race' || mode === 'landing' ? mode : base.mode,
+  })
 }
 
-const bestKey = (k: Kind, laps: number) => `${k}:${laps}`
 const dayKey = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}` }
-const KIND_LABEL: Record<Kind, string> = { plane: 'Plane', car: 'Car' }
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`
 
 /* ------------------------------------ page ------------------------------------ */
 
@@ -74,7 +86,6 @@ export default function Game() {
   const [run, setRun] = useState(0)
   const first = useRef(true)
 
-  // Opening another #/game?... link while this page is open: take the new options and show the lobby.
   useEffect(() => {
     if (first.current) { first.current = false; return }
     setSetup((s) => fromQuery(query, s))
@@ -86,14 +97,15 @@ export default function Game() {
     setRun((r) => r + 1)
     setPlaying(true)
   }
+  const updateSetup = useCallback((s: Setup) => { setSetup(s); save(STORE, { ...readSaved(), setup: s }) }, [])
 
-  return (
-    <Page>
-      {playing
-        ? <Session key={run} setup={setup} onExit={() => setPlaying(false)} onAgain={() => setRun((r) => r + 1)} />
-        : <Lobby setup={setup} setSetup={setSetup} onStart={start} />}
-    </Page>
-  )
+  let body: ReactNode
+  if (!playing) body = <Lobby setup={setup} setSetup={setSetup} onStart={start} />
+  else if (setup.vehicle === 'plane') {
+    const legacy: LegacySetup = { players: 1, kinds: ['plane', 'car'], mode: setup.mode === 'race' ? 'race' : 'free', laps: 1, f1Laps: 5, compounds: ['medium', 'medium'] }
+    body = <LegacySession key={run} setup={legacy} onExit={() => setPlaying(false)} onAgain={() => setRun((r) => r + 1)} />
+  } else body = <Session key={run} setup={setup} onSetup={updateSetup} onExit={() => setPlaying(false)} onAgain={() => setRun((r) => r + 1)} />
+  return <Page>{body}</Page>
 }
 
 /* ------------------------------------ lobby ------------------------------------ */
@@ -109,52 +121,90 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 
 const Key = ({ children }: { children: ReactNode }) => <kbd className="gm-key">{children}</kbd>
 
+function KeyHelp({ vehicle }: { vehicle: Vehicle }) {
+  if (vehicle === 'f1') {
+    return (
+      <>
+        <p><Key>W</Key>/<Key>↑</Key> throttle · <Key>S</Key>/<Key>↓</Key> brake (hold at a standstill to reverse) · <Key>A</Key><Key>D</Key>/<Key>←</Key><Key>→</Key> steer</p>
+        <p><Key>Space</Key> DRS (in a DRS zone) · <Key>B</Key> box this lap (the car drives itself into the pits) · <Key>T</Key> tyres for the next stop</p>
+        <p><Key>C</Key> camera: chase, far chase, cockpit, T-cam</p>
+        <p>Gamepad: left stick steers, right / left trigger throttle / brake, A DRS, B box, X tyres, Y camera.</p>
+      </>
+    )
+  }
+  return (
+    <>
+      <p><Key>S</Key>/<Key>↓</Key> pull the nose up · <Key>W</Key>/<Key>↑</Key> push it down · <Key>A</Key><Key>D</Key>/<Key>←</Key><Key>→</Key> roll (ailerons)</p>
+      <p><Key>Q</Key><Key>E</Key> rudder, on the ground also nose-wheel steering · <Key>Space</Key> wheel brakes</p>
+      <p>Throttle: <Key>R</Key>/<Key>PgUp</Key>/<Key>+</Key> more · <Key>F</Key>/<Key>PgDn</Key>/<Key>−</Key> less · <Key>Z</Key> idle · <Key>Shift</Key>+<Key>R</Key> full</p>
+      <p>Flaps: <Key>X</Key> extend one step · <Key>G</Key> retract · Trim: <Key>T</Key> nose up · <Key>Y</Key> nose down · <Key>C</Key> camera</p>
+    </>
+  )
+}
+
 function Lobby({ setup, setSetup, onStart }: { setup: Setup; setSetup: (s: Setup) => void; onStart: () => void }) {
   const best = useMemo(() => readSaved().best, [])
-  const set = (p: Partial<Setup>) => setSetup({ ...setup, ...p })
-  const setKind = (i: 0 | 1, k: Kind) => set({ kinds: i === 0 ? [k, setup.kinds[1]] : [setup.kinds[0], k] })
+  const set = (p: Partial<Setup>) => setSetup(cleanSetup({ ...setup, ...p }))
+  const f1 = setup.vehicle === 'f1'
   const race = setup.mode === 'race'
-  const bests = (['plane', 'car'] as Kind[]).map((k) => ({ k, ms: best[bestKey(k, setup.laps)] }))
+  const startLabel = f1 ? (race ? 'Start Grand Prix' : 'Start practice') : setup.mode === 'race' ? 'Start ring race' : setup.mode === 'landing' ? 'Start the approach' : 'Start free flight'
 
   return (
     <>
       <div className="mb-8">
         <Eyebrow className="mb-3">Play</Eyebrow>
-        <h1 className="display-l">Fly <span className="text-gradient">&amp;</span> Drive</h1>
-        <p className="mt-3 max-w-xl text-muted">Fly a plane or drive a car around islands, roads and a little town. Nothing crashes: you just bump into things and carry on. Explore freely or race through glowing rings.</p>
+        <h1 className="display-l">Fly <span className="text-gradient">&amp;</span> Drive <span className="text-muted">3D</span></h1>
+        <p className="mt-3 max-w-2xl text-muted">A full simulation in 3D. Race a Formula 1 car against computer drivers with tyre temperatures and wear, fuel, brakes, DRS and pit stops, or fly a light aircraft over an island with real lift, stalls, wind and clouds. Planes take off from and land on the runway, and they can crash.</p>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
         <section className="surface rounded-3xl p-6" aria-label="Game setup">
-          <Group label="Players">
-            <Chip active={setup.players === 1} onClick={() => set({ players: 1 })}><Gamepad2 size={15} /> 1 player</Chip>
-            <Chip active={setup.players === 2} onClick={() => set({ players: 2 })}><Users size={15} /> 2 players</Chip>
+          <Group label="Vehicle">
+            <Chip active={f1} onClick={() => set({ vehicle: 'f1', mode: setup.mode === 'landing' ? 'race' : setup.mode })}><Gauge size={15} /> Formula 1</Chip>
+            <Chip active={!f1} onClick={() => set({ vehicle: 'plane' })}><Plane size={15} /> Light aircraft</Chip>
           </Group>
           <Group label="Mode">
-            <Chip active={race} onClick={() => set({ mode: 'race' })}><Flag size={15} /> Ring race</Chip>
-            <Chip active={!race} onClick={() => set({ mode: 'free' })}><Plane size={15} /> Free roam</Chip>
+            {f1 ? <>
+              <Chip active={race} onClick={() => set({ mode: 'race' })}><Flag size={15} /> Grand Prix</Chip>
+              <Chip active={!race} onClick={() => set({ mode: 'free' })}><Timer size={15} /> Practice</Chip>
+            </> : <>
+              <Chip active={setup.mode === 'free'} onClick={() => set({ mode: 'free' })}><Plane size={15} /> Free flight</Chip>
+              <Chip active={setup.mode === 'race'} onClick={() => set({ mode: 'race' })}><Flag size={15} /> Ring race</Chip>
+              <Chip active={setup.mode === 'landing'} onClick={() => set({ mode: 'landing' })}><PlaneLanding size={15} /> Landing challenge</Chip>
+            </>}
           </Group>
-          {race && (
-            <Group label="Laps (10 rings each)">
-              {[1, 2, 3].map((n) => <Chip key={n} active={setup.laps === n} onClick={() => set({ laps: n })}>{n} {n === 1 ? 'lap' : 'laps'}</Chip>)}
+          {f1 && race && <>
+            <Group label="Race distance">
+              {F1_LAPS.map((n) => <Chip key={n} active={setup.f1Laps === n} onClick={() => set({ f1Laps: n })}>{n} laps</Chip>)}
+            </Group>
+            <Group label="Computer drivers">
+              {OPPONENTS.map((n) => <Chip key={n} active={setup.opponents === n} onClick={() => set({ opponents: n })}><Users size={15} /> {n === 0 ? 'None' : n}</Chip>)}
+            </Group>
+          </>}
+          {f1 && (
+            <Group label="Starting tyres">
+              {COMPOUNDS.map((c) => (
+                <Chip key={c} active={setup.compound === c} onClick={() => set({ compound: c })}>
+                  <CircleDot size={15} style={{ color: COMPOUND[c].color }} /> {COMPOUND[c].label}
+                </Chip>
+              ))}
             </Group>
           )}
-          {([0, 1] as const).slice(0, setup.players).map((i) => (
-            <Group key={i} label={`Player ${i + 1} vehicle`}>
-              <Chip active={setup.kinds[i] === 'plane'} onClick={() => setKind(i, 'plane')}><Plane size={15} /> Plane</Chip>
-              <Chip active={setup.kinds[i] === 'car'} onClick={() => setKind(i, 'car')}><Car size={15} /> Car</Chip>
-            </Group>
-          ))}
+          <Group label="Graphics quality">
+            {QUALITIES.map((qv) => (
+              <Chip key={qv} active={setup.quality === qv} onClick={() => set({ quality: qv })}><MonitorCog size={15} /> {qv === 'auto' ? 'Auto' : qv[0].toUpperCase() + qv.slice(1)}</Chip>
+            ))}
+          </Group>
           <p className="rounded-xl border border-line bg-fg/[0.04] px-3.5 py-2.5 text-sm text-muted">
-            <b className="text-fg">Two players share one keyboard; online play is not available in this build.</b>{' '}
-            “Host a game” in the chat posts a link that opens this lobby with the options ready. It does not connect two computers.
+            <b className="text-fg">Auto</b> starts with a guess for this computer and lowers the quality if the game runs below about 45 frames per second. Low suits school laptops; High adds sharp shadows, anti-aliasing and a long view.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-4">
-            <Button size="lg" onClick={onStart} icon={<Play size={18} />}>{race ? 'Start race' : 'Start free roam'}</Button>
-            {race && (
-              <p className="flex items-center gap-2 text-sm text-muted" aria-label="Best times">
+            <Button size="lg" onClick={onStart} icon={<Play size={18} />}>{startLabel}</Button>
+            {f1 && (
+              <p className="flex flex-wrap items-center gap-2 text-sm text-muted" aria-label="Best times">
                 <Trophy size={15} className="shrink-0 text-accent2" aria-hidden />
-                {bests.map((b) => <span key={b.k}>{KIND_LABEL[b.k]} best: <b className="text-fg">{b.ms ? fmtTime(b.ms / 1000) : 'none yet'}</b></span>)}
+                <span>Best lap: <b className="text-fg">{best[BEST_LAP] ? fmtLap(best[BEST_LAP] / 1000) : 'none yet'}</b></span>
+                {race && <span>{setup.f1Laps}-lap race: <b className="text-fg">{best[`f1:${setup.f1Laps}`] ? fmtTime(best[`f1:${setup.f1Laps}`] / 1000) : 'none yet'}</b></span>}
               </p>
             )}
           </div>
@@ -162,34 +212,21 @@ function Lobby({ setup, setSetup, onStart }: { setup: Setup; setSetup: (s: Setup
 
         <section className="surface rounded-3xl p-6" aria-label="Controls">
           <h2 className="mb-3 font-display text-xl font-bold">Controls</h2>
-          <dl className="space-y-3 text-sm">
-            <div>
-              <dt className="mb-1 font-display font-semibold"><span className="gm-dot" style={{ background: '#ff7a45' }} aria-hidden />Player 1</dt>
-              <dd className="space-y-1 text-muted">
-                <p><Key>W</Key> <Key>A</Key> <Key>S</Key> <Key>D</Key>: W/S faster and slower (plane) or gas and brake (car), A/D steer</p>
-                <p>Boost: <Key>Space</Key> or <Key>Left Shift</Key></p>
-              </dd>
-            </div>
-            <div>
-              <dt className="mb-1 font-display font-semibold"><span className="gm-dot" style={{ background: '#3fb8ff' }} aria-hidden />Player 2</dt>
-              <dd className="space-y-1 text-muted">
-                <p><Key>↑</Key> <Key>←</Key> <Key>↓</Key> <Key>→</Key> arrow keys, same as above</p>
-                <p>Boost: <Key>Enter</Key> or <Key>Right Shift</Key></p>
-              </dd>
-            </div>
-            <div>
-              <dt className="mb-1 font-display font-semibold">Anytime</dt>
-              <dd className="space-y-1 text-muted">
-                <p>Pause: <Key>Esc</Key> or <Key>P</Key></p>
-                <p>With 1 player, either set of keys works. Touch screens get on-screen buttons for Player 1.</p>
-              </dd>
-            </div>
-          </dl>
+          <div className="space-y-1.5 text-sm text-muted"><KeyHelp vehicle={setup.vehicle} /></div>
+          <p className="mt-3 text-sm text-muted">Anytime: <Key>Esc</Key>/<Key>P</Key> pause · <Key>M</Key> mute · <Key>V</Key> voice commands (Chrome / Edge). Touch screens get on-screen buttons.</p>
           <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-muted">
-            <li>Planes always fly forward; you steer and change speed a little.</li>
-            <li>Cars are slower on grass and crawl through water. Brake into a turn to drift.</li>
-            <li>The boost has a cooldown. The edge of the map bounces you back.</li>
-            <li>Finish a race for {XP_REWARD} XP (once a day).</li>
+            {f1 ? <>
+              <li>Keep the tyres between 90 and 110 °C. Sliding, wheelspin and locked brakes heat and wear them; worn tyres slide, 0 % is a puncture.</li>
+              <li>Feed the throttle in out of slow corners: too much power mid-corner spins the car. Cold tyres grip less.</li>
+              <li>Hard driving heats the engine (it loses power) and the brakes (they fade). Fuel burns with the throttle; a full tank lasts about 9 laps.</li>
+              <li>Press <Key>B</Key> to box: at the pit entry the car drives itself down the lane at 80 km/h, stops for new tyres and fuel, and gives you control back at the exit.</li>
+              <li>Finish a Grand Prix for {XP_REWARD} XP (once a day).</li>
+            </> : <>
+              <li>Full throttle on the runway, then pull back gently at about 100 km/h. Below about 85 km/h (75 with flaps) the wing stalls: the horn sounds and the nose drops.</li>
+              <li>Land on the runway: slower than 130 km/h, sinking less than about 3 m/s, wings level, nose not down. The PAPI lights show the glide path: two white, two red is perfect.</li>
+              <li>Watch the windsock; clouds hide everything, so fly on the instruments inside them.</li>
+              <li>Finish a ring race or the landing challenge for {XP_REWARD} XP (once a day).</li>
+            </>}
           </ul>
         </section>
       </div>
@@ -199,10 +236,13 @@ function Lobby({ setup, setSetup, onStart }: { setup: Setup; setSetup: (s: Setup
 
 /* ------------------------------------ playing ------------------------------------ */
 
-interface Result { winner: number; times: number[]; ms: number; isBest: boolean; prev: number | null; xp: number; kind: Kind }
-type TouchState = { left: boolean; right: boolean; up: boolean; down: boolean; boost: boolean }
+interface Result { title: string; big: string; lines: string[]; xp: number; fail: boolean }
 
-const HANDLED = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'Enter', 'NumpadEnter'])
+const HANDLED = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyZ', 'KeyX', 'KeyG', 'KeyT', 'KeyY', 'KeyB', 'KeyC',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'PageUp', 'PageDown',
+  'NumpadAdd', 'NumpadSubtract', 'Equal', 'Minus',
+])
 
 function Hold({ field, touch, className = '', children }: { field: keyof TouchState; touch: RefObject<TouchState>; className?: string; children: ReactNode }) {
   const on = (v: boolean) => { touch.current[field] = v }
@@ -221,17 +261,21 @@ function Hold({ field, touch, className = '', children }: { field: keyof TouchSt
   )
 }
 
-function Session({ setup, onExit, onAgain }: { setup: Setup; onExit: () => void; onAgain: () => void }) {
+function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (s: Setup) => void; onExit: () => void; onAgain: () => void }) {
   const { prefs } = usePrefs()
   const calm = useCalm()
   const dispatch = useDispatch()
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const hudRef = useRef<HTMLCanvasElement>(null)
+  const runnerRef = useRef<Runner | null>(null)
   const [paused, setPausedState] = useState(false)
   const [muted, setMuted] = useState(() => readSaved().muted)
   const [result, setResult] = useState<Result | null>(null)
   const [announce, setAnnounce] = useState('')
-  const touch = useRef<TouchState>({ left: false, right: false, up: false, down: false, boost: false })
+  const [quality, setQualityName] = useState<QualityName | null>(null)
+  const [failed, setFailed] = useState(false)
+  const touch = useRef<TouchState>(makeTouch())
   const pausedRef = useRef(false)
   const doneRef = useRef(false)
   const live = useRef({ prefs, dispatch, muted })
@@ -242,51 +286,34 @@ function Session({ setup, onExit, onAgain }: { setup: Setup; onExit: () => void;
     return () => { document.body.style.overflow = prev }
   }, [])
   const isTouch = useMemo(() => { try { return window.matchMedia('(pointer: coarse)').matches } catch { return false } }, [])
+  const f1 = setup.vehicle === 'f1'
 
   const setPaused = useCallback((p: boolean) => {
     pausedRef.current = p
     setPausedState(p)
+    runnerRef.current?.setPaused(p)
     if (!p) { const a = document.activeElement as HTMLElement | null; a?.blur?.() }
   }, [])
 
-  const toggleMute = () => {
-    const next = !muted
-    setMuted(next)
-    save(STORE, { ...readSaved(), muted: next })
+  const toggleMute = useCallback(() => {
+    setMuted((m) => {
+      save(STORE, { ...readSaved(), muted: !m })
+      return !m
+    })
+  }, [])
+
+  const chooseQuality = (qv: QualityPref) => {
+    onSetup({ ...setup, quality: qv })
+    runnerRef.current?.setQuality(qv)
   }
 
   useEffect(() => {
     const canvas = canvasRef.current
+    const hud = hudRef.current
     const wrap = wrapRef.current
-    const ctx = canvas?.getContext('2d', { alpha: false })
-    if (!canvas || !wrap || !ctx) return
-
-    const g = createGame({ players: setup.players, kinds: setup.kinds, mode: setup.mode, laps: setup.laps, calm })
-    const scene = createScene(g.world)
-    const single = setup.players === 1
-    let dpr = 1
-    let W = 2
-    let H = 2
-    const resize = () => {
-      dpr = Math.min(2, window.devicePixelRatio || 1)
-      const r = wrap.getBoundingClientRect()
-      W = Math.max(2, Math.round(r.width * dpr))
-      H = Math.max(2, Math.round(r.height * dpr))
-      if (canvas.width !== W) canvas.width = W
-      if (canvas.height !== H) canvas.height = H
-    }
-    resize()
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null
-    ro?.observe(wrap)
-    window.addEventListener('resize', resize)
-
-    // ----- input
+    if (!canvas || !hud || !wrap) return
     const keys: Record<string, boolean | undefined> = Object.create(null)
-    const ctl: Controls[] = [{ steer: 0, throttle: 0, boost: false }, { steer: 0, throttle: 0, boost: false }]
-    let hum: Hum | null = null
-    let humFailed = false
-    let humQuiet = false
-
+    const taps = new Set<string>()
     const typing = (t: EventTarget | null) => {
       const el = t as HTMLElement | null
       return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
@@ -298,8 +325,13 @@ function Session({ setup, onExit, onAgain }: { setup: Setup; onExit: () => void;
         e.preventDefault()
         return
       }
+      if (e.code === 'KeyM' && !e.repeat) { toggleMute(); e.preventDefault(); return }
       if (pausedRef.current || doneRef.current) return
-      if (HANDLED.has(e.code)) { keys[e.code] = true; e.preventDefault(); hum?.resume() }
+      if (HANDLED.has(e.code)) {
+        keys[e.code] = true
+        if (!e.repeat) taps.add(e.shiftKey && e.code === 'KeyR' ? 'ShiftR' : e.code)
+        e.preventDefault()
+      }
     }
     const onUp = (e: KeyboardEvent) => {
       if (!HANDLED.has(e.code)) return
@@ -308,145 +340,122 @@ function Session({ setup, onExit, onAgain }: { setup: Setup; onExit: () => void;
     }
     const clearKeys = () => { for (const k of HANDLED) keys[k] = false }
     const onVis = () => { if (document.hidden) { clearKeys(); if (!doneRef.current) setPaused(true) } }
-    const onPointer = () => hum?.resume()
     window.addEventListener('keydown', onDown)
     window.addEventListener('keyup', onUp)
     window.addEventListener('blur', clearKeys)
-    window.addEventListener('pointerdown', onPointer)
     document.addEventListener('visibilitychange', onVis)
 
-    const read = () => {
-      const t = touch.current
-      const l1 = keys.KeyA || t.left || (single && keys.ArrowLeft)
-      const r1 = keys.KeyD || t.right || (single && keys.ArrowRight)
-      const u1 = keys.KeyW || t.up || (single && keys.ArrowUp)
-      const d1 = keys.KeyS || t.down || (single && keys.ArrowDown)
-      const a = ctl[0]
-      a.steer = (r1 ? 1 : 0) - (l1 ? 1 : 0)
-      a.throttle = (u1 ? 1 : 0) - (d1 ? 1 : 0)
-      a.boost = !!(keys.Space || keys.ShiftLeft || t.boost || (single && (keys.Enter || keys.NumpadEnter || keys.ShiftRight)))
-      const b = ctl[1]
-      b.steer = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)
-      b.throttle = (keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)
-      b.boost = !!(keys.Enter || keys.NumpadEnter || keys.ShiftRight)
+    const host = {
+      canvas, hud, wrap, keys, taps, touch, calm,
+      touchLift: isTouch ? 150 : 0,
+      quality: setup.quality,
+      announce: (t: string) => setAnnounce(t),
+      soundLevel: () => {
+        const L = live.current
+        return L.prefs.sfx && !L.prefs.focus && !L.muted && !pausedRef.current ? L.prefs.volume * (L.prefs.sfxVolume ?? 1) : 0
+      },
+      onQuality: (n: QualityName) => setQualityName(n),
+      voiceLine: () => '',
     }
 
-    // ----- finishing a race: best time, daily XP, confetti
-    const finish = () => {
-      const L = live.current
-      const w = g.vehicles[g.winner]
-      const ms = Math.round(w.finishTime * 1000)
+    const reward = (): number => {
       const saved = readSaved()
-      const key = bestKey(w.kind, setup.laps)
-      const prev = saved.best[key]
-      const isBest = prev === undefined || ms < prev
-      if (isBest) saved.best = { ...saved.best, [key]: ms }
       let xp = 0
       const today = dayKey()
       if (saved.xpDay !== today) {
         xp = XP_REWARD
         saved.xpDay = today
-        L.dispatch({ t: 'xp', n: XP_REWARD })
+        live.current.dispatch({ t: 'xp', n: XP_REWARD })
+        save(STORE, saved)
       }
-      save(STORE, saved)
-      emitQuest({ type: 'race-finish', ms, laps: setup.laps, players: setup.players })
-      if (!L.prefs.focus) celebrate({ kind: 'finish' })
-      audio.sfx('win')
-      setResult({ winner: g.winner, times: g.vehicles.map((v) => (v.finished ? v.finishTime : -1)), ms, isBest, prev: prev ?? null, xp, kind: w.kind })
+      return xp
     }
 
-    // ----- loop: fixed 60 Hz physics, rendering capped at about 60 fps
-    let raf = 0
-    let last = 0
-    let acc = 0
-    let frameN = 0
-    let lastPhase = g.phase
-    setAnnounce(setup.mode === 'race' ? 'Get ready. The race starts in three seconds.' : 'Free roam. Have fun.')
-
-    const frame = (now: number) => {
-      raf = requestAnimationFrame(frame)
-      if (pausedRef.current) {
-        last = 0
-        if (hum && !humQuiet) { hum.level(0); humQuiet = true }
-        return
-      }
-      if (last && now - last < 15) return
-      const dt = last ? Math.min(0.1, (now - last) / 1000) : STEP
-      last = now
-      acc += dt
-      let n = 0
-      while (acc >= STEP - 1e-4 && n < 5) {
-        read()
-        stepGame(g, STEP, ctl)
-        acc -= STEP
-        n++
-      }
-      if (n === 5) acc = 0
-
-      if (g.ringEv) { g.ringEv = 0; audio.sfx('coin') }
-      if (g.bumpEv) { g.bumpEv = false; audio.sfx('pop') }
-      if (g.phase !== lastPhase) {
-        if (lastPhase === 'countdown' && g.phase === 'racing') setAnnounce('Go!')
-        lastPhase = g.phase
-      }
-      if (g.phase === 'done' && !doneRef.current) {
+    const makeMode = makeF1Mode(host, { mode: setup.mode === 'free' ? 'free' : 'race', laps: setup.f1Laps, compound: setup.compound, opponents: setup.opponents }, {
+      lap: (lapSec) => {
+        audio.sfx('coin')
+        const ms = Math.round(lapSec * 1000)
+        const saved = readSaved()
+        const prev = saved.best[BEST_LAP]
+        const isBest = prev === undefined || ms < prev
+        if (isBest) { saved.best = { ...saved.best, [BEST_LAP]: ms }; save(STORE, saved) }
+        setAnnounce(`Lap ${fmtLap(lapSec)}.${isBest ? ' New best lap!' : ''}`)
+      },
+      finish: (r) => {
         doneRef.current = true
         clearKeys()
-        finish()
-      }
-
-      frameN++
-      if (frameN % 5 === 0) {
-        const L = live.current
-        const allowed = L.prefs.sfx && !L.prefs.focus && !L.muted && !doneRef.current
-        if (allowed && !hum && !humFailed) { hum = createHum(g.vehicles.length); humFailed = !hum }
-        if (hum) {
-          hum.level(allowed ? L.prefs.volume : 0)
-          humQuiet = !allowed
-          for (let i = 0; i < g.vehicles.length; i++) {
-            const v = g.vehicles[i]
-            hum.update(i, v.kind, Math.abs(v.speed) / 330, v.boostT > 0)
-          }
+        if (r.position < 0) {
+          audio.sfx('wrong')
+          setResult({ title: 'Retired', big: 'DNF', lines: ['Out of fuel before the flag. Watch the fuel gauge and box (B) in time.'], xp: 0, fail: true })
+          return
         }
-      }
-
-      drawGame(ctx, scene, g, W, H, dpr)
-    }
-    raf = requestAnimationFrame(frame)
+        const ms = Math.round(r.time * 1000)
+        const saved = readSaved()
+        const key = `f1:${setup.f1Laps}`
+        const prev = saved.best[key]
+        const isBest = prev === undefined || ms < prev
+        if (isBest) { saved.best = { ...saved.best, [key]: ms }; save(STORE, saved) }
+        const xp = reward()
+        emitQuest({ type: 'race-finish', ms, laps: setup.f1Laps, players: 1 })
+        if (!live.current.prefs.focus && r.position <= 3) celebrate({ kind: 'finish' })
+        audio.sfx('win')
+        setResult({
+          title: r.position === 1 ? 'You won the Grand Prix!' : r.cars > 1 ? `You finished ${ordinal(r.position)} of ${r.cars}` : 'Race complete!',
+          big: fmtTime(r.time),
+          lines: [
+            isBest ? (prev ? `New best race time! Old best: ${fmtTime(prev / 1000)}.` : 'First race time saved on this device.') : `Your best ${setup.f1Laps}-lap time is ${fmtTime(prev / 1000)}.`,
+            `Fastest lap: ${fmtLap(r.bestLap)}`,
+          ],
+          xp,
+          fail: false,
+        })
+      },
+    })
+    const runner = startRunner(host, makeMode)
+    if (!runner) setFailed(true)
+    runnerRef.current = runner
+    setAnnounce(f1 ? 'Loading the circuit…' : 'Loading the island…')
 
     return () => {
-      cancelAnimationFrame(raf)
-      ro?.disconnect()
-      window.removeEventListener('resize', resize)
       window.removeEventListener('keydown', onDown)
       window.removeEventListener('keyup', onUp)
       window.removeEventListener('blur', clearKeys)
-      window.removeEventListener('pointerdown', onPointer)
       document.removeEventListener('visibilitychange', onVis)
-      hum?.stop()
+      runner?.dispose()
+      runnerRef.current = null
     }
-  }, [setup, calm, setPaused])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const modeLabel = setup.mode === 'race' ? `Ring race · ${setup.laps} ${setup.laps === 1 ? 'lap' : 'laps'}` : 'Free roam'
+  const modeLabel = f1 ? (setup.mode === 'race' ? `Grand Prix · ${setup.f1Laps} laps · ${setup.opponents + 1} cars` : 'F1 practice') : 'Flight'
   const soundOff = !prefs.sfx || prefs.focus
-  const winnerName = result ? `Player ${result.winner + 1}` : ''
 
   return createPortal(
     <div className="gm-full">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-lg font-bold sm:text-xl">Fly &amp; Drive</h1>
-          <p className="text-sm text-muted">{modeLabel} · {setup.players} {setup.players === 1 ? 'player' : 'players'}</p>
+          <h1 className="font-display text-lg font-bold sm:text-xl">Fly &amp; Drive 3D</h1>
+          <p className="text-sm text-muted">{modeLabel}{quality ? ` · ${quality} quality${setup.quality === 'auto' ? ' (auto)' : ''}` : ''}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setPaused(!paused)} disabled={!!result} icon={paused ? <Play size={15} /> : <Pause size={15} />} aria-label={paused ? 'Resume the game' : 'Pause the game'}>{paused ? 'Resume' : 'Pause'}</Button>
-          <Button variant="outline" size="sm" onClick={toggleMute} icon={muted ? <VolumeX size={15} /> : <Volume2 size={15} />} aria-pressed={muted} aria-label={muted ? 'Unmute engine sound' : 'Mute engine sound'} title={soundOff ? 'Engine sound is off in Settings or Focus mode' : undefined}>{muted ? 'Unmute' : 'Mute'}</Button>
+          <Button variant="outline" size="sm" onClick={toggleMute} icon={muted ? <VolumeX size={15} /> : <Volume2 size={15} />} aria-pressed={muted} aria-label={muted ? 'Unmute game sound' : 'Mute game sound'} title={soundOff ? 'Game sound is off in Settings or Focus mode' : undefined}>{muted ? 'Unmute' : 'Mute'}</Button>
           <Button variant="outline" size="sm" onClick={onExit} icon={<X size={15} />} aria-label="Leave the game and go back to the lobby">Lobby</Button>
         </div>
       </div>
 
       <div ref={wrapRef} className="gm-stage">
-        <canvas ref={canvasRef} className="gm-canvas" role="img" aria-label={`Game view. ${modeLabel}. Use the keys listed under the game.`} />
+        <canvas ref={canvasRef} className="gm-canvas" role="img" aria-label={`3D game view. ${modeLabel}. The keys are listed under the game.`} />
+        <canvas ref={hudRef} className="gm-hud" aria-hidden="true" />
+
+        {failed && (
+          <div className="gm-overlay" role="alert">
+            <div className="gm-card">
+              <h2 className="font-display text-2xl font-bold">3D is not available</h2>
+              <p className="mt-2 text-sm text-muted">This browser or computer could not start WebGL. Try Chrome or Edge, turn on hardware acceleration, or update the graphics driver.</p>
+              <div className="mt-5 flex justify-center"><Button onClick={onExit} icon={<X size={16} />}>Back to the lobby</Button></div>
+            </div>
+          </div>
+        )}
 
         {isTouch && !paused && !result && (
           <div className="gm-pad" aria-hidden="true">
@@ -455,10 +464,17 @@ function Session({ setup, onExit, onAgain }: { setup: Setup; onExit: () => void;
               <Hold field="right" touch={touch}>▶</Hold>
             </div>
             <div className="gm-pad-group">
-              <Hold field="boost" touch={touch} className="gm-tbtn-boost">BOOST</Hold>
               <div className="flex flex-col gap-2">
-                <Hold field="up" touch={touch}>{setup.kinds[0] === 'plane' ? 'FAST' : 'GAS'}</Hold>
-                <Hold field="down" touch={touch}>{setup.kinds[0] === 'plane' ? 'SLOW' : 'BRAKE'}</Hold>
+                <Hold field="boost" touch={touch} className="gm-tbtn-sm gm-tbtn-drs">DRS</Hold>
+                <Hold field="box" touch={touch} className="gm-tbtn-sm">BOX</Hold>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Hold field="cam" touch={touch} className="gm-tbtn-sm">CAM</Hold>
+                <Hold field="cycle" touch={touch} className="gm-tbtn-sm">TYRE</Hold>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Hold field="up" touch={touch}>GAS</Hold>
+                <Hold field="down" touch={touch}>BRAKE</Hold>
               </div>
             </div>
           </div>
@@ -469,6 +485,11 @@ function Session({ setup, onExit, onAgain }: { setup: Setup; onExit: () => void;
             <div className="gm-card">
               <h2 className="mb-1 font-display text-2xl font-bold">Paused</h2>
               <p className="mb-4 text-sm text-muted">Press Esc or P to continue.</p>
+              <div className="mb-4 flex flex-wrap justify-center gap-2" role="group" aria-label="Graphics quality">
+                {QUALITIES.map((qv) => (
+                  <Chip key={qv} active={setup.quality === qv} onClick={() => chooseQuality(qv)}>{qv === 'auto' ? 'Auto' : qv[0].toUpperCase() + qv.slice(1)}</Chip>
+                ))}
+              </div>
               <div className="flex flex-wrap justify-center gap-2">
                 <Button onClick={() => setPaused(false)} icon={<Play size={16} />} autoFocus>Resume</Button>
                 <Button variant="outline" onClick={onAgain} icon={<RotateCcw size={16} />}>Restart</Button>
@@ -479,22 +500,15 @@ function Session({ setup, onExit, onAgain }: { setup: Setup; onExit: () => void;
         )}
 
         {result && (
-          <div className="gm-overlay" role="dialog" aria-modal="true" aria-label="Race finished">
+          <div className="gm-overlay" role="dialog" aria-modal="true" aria-label={result.title}>
             <div className="gm-card">
-              <Trophy size={34} className="mx-auto mb-2 text-orange" aria-hidden />
-              <h2 className="font-display text-2xl font-bold">{setup.players === 2 ? `${winnerName} wins!` : 'Race complete!'}</h2>
-              <p className="mt-1 font-display text-4xl font-bold">{fmtTime(result.ms / 1000)}</p>
-              <p className="mt-1 text-sm text-muted">
-                {result.isBest ? (result.prev ? `New best time! Old best: ${fmtTime(result.prev / 1000)}.` : 'First best time saved on this device.') : `Your best ${KIND_LABEL[result.kind].toLowerCase()} time is ${fmtTime((result.prev ?? result.ms) / 1000)}.`}
-              </p>
-              {setup.players === 2 && (
-                <ul className="mt-3 space-y-0.5 text-sm text-muted">
-                  {result.times.map((t, i) => <li key={i}><span className="gm-dot" style={{ background: i === 0 ? '#ff7a45' : '#3fb8ff' }} aria-hidden />Player {i + 1}: {t >= 0 ? fmtTime(t) : 'did not finish'}</li>)}
-                </ul>
-              )}
-              <p className="mt-3 flex items-center justify-center gap-1.5 text-sm"><Timer size={14} aria-hidden className="text-accent2" /> {result.xp ? `+${result.xp} XP (once per day)` : `XP for racing is once per day; you already got today's ${XP_REWARD}.`}</p>
+              {!result.fail && <Trophy size={34} className="mx-auto mb-2 text-orange" aria-hidden />}
+              <h2 className="font-display text-2xl font-bold">{result.title}</h2>
+              <p className="mt-1 font-display text-4xl font-bold">{result.big}</p>
+              {result.lines.map((l) => <p key={l} className="mt-1 text-sm text-muted">{l}</p>)}
+              {!result.fail && <p className="mt-3 flex items-center justify-center gap-1.5 text-sm"><Timer size={14} aria-hidden className="text-accent2" /> {result.xp ? `+${result.xp} XP (once per day)` : `XP for racing is once per day; you already got today's ${XP_REWARD}.`}</p>}
               <div className="mt-5 flex flex-wrap justify-center gap-2">
-                <Button onClick={onAgain} icon={<RotateCcw size={16} />} autoFocus>Race again</Button>
+                <Button onClick={onAgain} icon={<RotateCcw size={16} />} autoFocus>Go again</Button>
                 <Button variant="outline" onClick={onExit} icon={<X size={16} />}>Change settings</Button>
               </div>
             </div>
@@ -502,12 +516,13 @@ function Session({ setup, onExit, onAgain }: { setup: Setup; onExit: () => void;
         )}
       </div>
 
-      <p className="sr-only" role="status" aria-live="polite">{announce}{result ? ` ${setup.players === 2 ? winnerName + ' wins. ' : ''}Finished in ${fmtTime(result.ms / 1000)}.` : ''}</p>
+      <p className="sr-only" role="status" aria-live="polite">{announce}</p>
       <p className="mt-3 text-sm text-muted">
-        Player 1: <Key>W</Key><Key>A</Key><Key>S</Key><Key>D</Key> + <Key>Space</Key> boost{setup.players === 2 ? <> · Player 2: <Key>↑</Key><Key>←</Key><Key>↓</Key><Key>→</Key> + <Key>Enter</Key> boost</> : <> (arrow keys and <Key>Enter</Key> also work)</>} · <Key>Esc</Key> pause
-        {soundOff ? ' · Engine sound is off (Settings or Focus mode).' : ''}
+        <Key>W</Key><Key>A</Key><Key>S</Key><Key>D</Key> drive · <Key>Space</Key> DRS · <Key>B</Key> box · <Key>T</Key> tyres · <Key>C</Key> camera · <Key>M</Key> mute · <Key>Esc</Key> pause
+        {soundOff ? ' · Game sound is off (Settings or Focus mode).' : ''}
       </p>
     </div>,
     document.body,
   )
 }
+

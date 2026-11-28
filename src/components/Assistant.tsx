@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowRight, Compass, HelpCircle, Send, Sparkles, X } from 'lucide-react'
+import { ArrowRight, Compass, HelpCircle, Mic, MicOff, Send, Sparkles, X } from 'lucide-react'
 import { HELP, TOUR, type HelpTopic } from '../data/help'
 import { useNavigate, useRoute } from '../lib/router'
 import { newMemory, respond } from '../lib/botbrain'
+import { useVoice } from '../lib/useVoice'
 
-interface Msg { from: 'bot' | 'me'; text: string[]; link?: { to: string; label: string } }
+interface Msg { from: 'bot' | 'me'; text: string[]; link?: { to: string; label: string }; actions?: { to: string; label: string }[] }
+
+/** Other parts of the app (e.g. voice navigation) can hand a question to the guide with this event: detail = { text }. */
+export const ASK_GUIDE_EVENT = 'mythiq:ask-guide'
 
 const SEEN = 'mythiq:guide-seen'
 
@@ -42,17 +46,41 @@ export function Assistant() {
   const showTopic = (t: HelpTopic, asked?: string) =>
     setMsgs((m) => [...m, ...(asked ? [{ from: 'me', text: [asked] } as Msg] : []), { from: 'bot', text: t.steps, link: t.link }])
 
-  const ask = (e: React.FormEvent) => {
-    e.preventDefault()
-    const text = q.trim()
+  const msgsRef = useRef(msgs)
+  msgsRef.current = msgs
+  const send = (raw: string) => {
+    const text = raw.trim()
     if (!text) return
     setQ('')
     // context = the person's last few questions (the current one is not in `msgs` yet)
-    const history = msgs.filter((m) => m.from === 'me').map((m) => m.text[0]).slice(-3)
+    const history = msgsRef.current.filter((m) => m.from === 'me').map((m) => m.text[0]).slice(-3)
     const r = respond(text, { history, mem: brain.current })
     const lines = r.intent === 'start' ? [...r.lines, 'Or tap “Quick tour” below for a guided walk.'] : r.lines
-    setMsgs((m) => [...m, { from: 'me', text: [text] }, { from: 'bot', text: lines, link: r.link }])
+    setMsgs((m) => [...m, { from: 'me', text: [text] }, { from: 'bot', text: lines, link: r.link, actions: r.actions }])
+    if (r.nav) nav(r.nav)
   }
+  const sendRef = useRef(send)
+  sendRef.current = send
+  const ask = (e: React.FormEvent) => { e.preventDefault(); send(q) }
+
+  // talk to the guide: speech fills the box, then it is sent
+  const voice = useVoice({ onFinal: (text) => sendRef.current(text) })
+  const micToggle = () => { if (!voice.listening) setQ(''); voice.toggle() }
+  const stopVoice = voice.stop
+  useEffect(() => { if (!open) stopVoice() }, [open, stopVoice])
+
+  // questions handed over from elsewhere (voice navigation that did not match a command)
+  useEffect(() => {
+    const on = (e: Event) => {
+      const text = (e as CustomEvent<{ text?: string }>).detail?.text
+      if (!text) return
+      markSeen()
+      setOpen(true)
+      sendRef.current(text)
+    }
+    window.addEventListener(ASK_GUIDE_EVENT, on)
+    return () => window.removeEventListener(ASK_GUIDE_EVENT, on)
+  }, [])
 
   const startTour = () => {
     setTour(0)
@@ -108,6 +136,11 @@ export function Assistant() {
                   <div className={`max-w-[88%] space-y-1.5 rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${m.from === 'me' ? 'bg-accent text-onaccent' : 'bg-fg/[0.07]'}`}>
                     {m.text.map((t, j) => <p key={j}>{t}</p>)}
                     {m.link && <button onClick={() => { nav(m.link!.to); setOpen(false) }} className="mt-1 inline-flex items-center gap-1 font-semibold text-accent2 hover:underline">{m.link.label} <ArrowRight size={13} /></button>}
+                    {m.actions && m.actions.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Other games">
+                        {m.actions.map((a) => <button key={a.to} onClick={() => { nav(a.to); setOpen(false) }} className="rounded-full border border-line bg-bg2/60 px-3 py-1 text-xs font-medium hover:border-accent hover:text-fg">{a.label}</button>)}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -127,9 +160,21 @@ export function Assistant() {
                 {HELP.map((t) => <button key={t.id} onClick={() => showTopic(t, t.title)} className="shrink-0 rounded-full border border-line px-3 py-1.5 text-xs hover:border-fg/30">{t.title}</button>)}
               </div>
               <form onSubmit={ask} className="flex gap-2">
-                <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask: how do I get Pro?" aria-label="Ask the guide" className="min-w-0 flex-1 rounded-full border border-line bg-fg/5 px-4 py-2.5 text-sm outline-none focus:border-accent" />
-                <button type="submit" aria-label="Send" disabled={!q.trim()} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-onaccent disabled:opacity-40"><Send size={16} /></button>
+                <input ref={input} value={voice.listening && voice.interim ? voice.interim : q} onChange={(e) => setQ(e.target.value)} readOnly={voice.listening} placeholder={voice.listening ? 'Listening… speak now' : 'Ask: how do I get Pro?'} aria-label="Ask the guide" className={`min-w-0 flex-1 rounded-full border bg-fg/5 px-4 py-2.5 text-sm outline-none focus:border-accent ${voice.listening ? 'border-accent' : 'border-line'}`} />
+                {voice.supported && (
+                  <button type="button" onClick={micToggle} aria-pressed={voice.listening} aria-label={voice.listening ? 'Stop listening' : 'Ask by voice'} title={voice.listening ? 'Stop listening' : 'Ask by voice'}
+                    className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-colors ${voice.listening ? 'border-accent bg-accent/20 text-fg' : 'border-line text-muted hover:border-fg/30 hover:text-fg'}`}>
+                    {voice.listening && <span aria-hidden className="absolute inset-0 rounded-full bg-accent/40 motion-safe:animate-ping" />}
+                    {voice.listening ? <MicOff size={16} className="relative" /> : <Mic size={16} />}
+                  </button>
+                )}
+                <button type="submit" aria-label="Send" disabled={!q.trim() || voice.listening} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-onaccent disabled:opacity-40"><Send size={16} /></button>
               </form>
+              {voice.supported && (voice.listening || voice.error) && (
+                <p role="status" className={`mt-1.5 flex items-center gap-1.5 px-2 text-xs ${voice.error && !voice.listening ? 'text-bad' : 'text-muted'}`}>
+                  {voice.listening ? <><span aria-hidden className="h-2 w-2 rounded-full bg-accent motion-safe:animate-pulse" /> Listening… say your question.</> : voice.error}
+                </p>
+              )}
             </div>
           </motion.section>
         )}

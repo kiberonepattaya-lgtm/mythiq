@@ -17,6 +17,7 @@ import { audio } from '../lib/audio'
 import { AdSlot, UpsellPopup } from './Ads'
 import { WalletMenu } from './WalletMenu'
 import { Assistant } from './Assistant'
+import { VoiceButton } from './VoiceNav'
 import { UpdateBanner } from './UpdateBanner'
 import { Jumpscares } from './Jumpscares'
 import { EasterEggs } from './EasterEggs'
@@ -219,6 +220,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <button onClick={() => setSearchOpen(true)} aria-label="Search facts (press /)" className="rounded-lg p-2 text-muted transition-colors hover:bg-fg/10 hover:text-fg">
               <Search size={19} />
             </button>
+            <VoiceButton />
             <Link to="/community" aria-label={pendingGifts ? `Community, ${pendingGifts} present${pendingGifts > 1 ? 's' : ''} waiting` : 'Community: chat, reviews and gifts'} title="Community" className="relative rounded-lg p-2 text-muted transition-colors hover:bg-fg/10 hover:text-fg">
               <MessageCircle size={19} />
               {pendingGifts > 0 && <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-bad ring-2 ring-bg" />}

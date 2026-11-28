@@ -3,21 +3,24 @@
 // particles and skid marks live in fixed typed-array pools. Light comes from the top-left, shadows fall down-right.
 
 import { RING_COUNT, T_GRASS, T_ROAD, T_SEA, WORLD, rng, type World } from './world'
-import { fmtTime, TRAIL, type Game, type Vehicle } from './engine'
-
-const FONT = '"Space Grotesk", "Segoe UI", system-ui, sans-serif'
+import { BOOST_COOLDOWN, fmtTime, TRAIL, type Game, type Vehicle } from './engine'
+import { CLOUD_BASE, CLOUD_TOP } from './flight'
+import type { Circuit } from './f1'
+import { FONT, TAU, drawGlow, fBig, fHuge, fMid, fSmall, fTiny, glass, panel, rrect, setFonts } from './draw'
+import { createF1Scene, drawCircuit, drawF1Car, drawF1Hud, drawF1Mini, type F1Scene } from './f1render'
+import { drawPlaneHud, planeLift } from './planehud'
 const C = {
   sea: '#2495ca', seaMark: 'rgba(255,255,255,0.16)', seaBand: 'rgba(80,205,232,0.32)',
   shallow: 'rgba(120,228,236,0.42)', foam: 'rgba(255,255,255,0.55)', sand: '#f3dca1', wetSand: '#e3c789', grass: '#7bd05e',
   roadEdge: '#434a58', road: '#5d6575', roadLine: '#f6e58a', roadSheen: 'rgba(255,255,255,0.05)', border: 'rgba(255,255,255,0.22)',
   treeShadow: 'rgba(16,48,20,0.26)', treeDark: '#348a41', treeMid: '#4aa94f', treeLight: '#79cf66',
-  wall: '#f7efd9', gap: '#0c1020', hud: 'rgba(12,14,32,0.7)', hudLine: 'rgba(255,255,255,0.12)', hudHi: 'rgba(255,255,255,0.07)',
+  wall: '#f7efd9', gap: '#0c1020',
 }
 const ROOFS = ['#e25c4b', '#4b8be2', '#e2b84b', '#8d5be2', '#3fb98a', '#e27fb0']
 const DASH = [30, 26]
 const FOAM_DASH = [22, 34]
 const NODASH: number[] = []
-const TAU = Math.PI * 2
+const RW_DASH = [36, 28]
 
 export interface Scene {
   islands: Path2D
@@ -25,9 +28,11 @@ export interface Scene {
   mini: HTMLCanvasElement | null
   /** grass texture, made lazily from the drawing context */
   grass?: CanvasPattern | null
+  /** the F1 circuit's cached paths (F1 sessions only) */
+  f1: F1Scene | null
 }
 
-export function createScene(world: World): Scene {
+export function createScene(world: World, circuit: Circuit | null = null): Scene {
   const islands = new Path2D()
   for (const poly of world.islands) {
     islands.moveTo(poly[0], poly[1])
@@ -67,9 +72,14 @@ export function createScene(world: World): Scene {
       m.stroke(roads)
       m.fillStyle = 'rgba(255,255,255,0.55)'
       for (const h of world.houses) m.fillRect(h.x - h.w / 2, h.y - h.h / 2, h.w, h.h)
+      const rw = world.runway
+      m.strokeStyle = '#2f343f'
+      m.lineWidth = rw.half * 2.4
+      m.lineCap = 'butt'
+      m.beginPath(); m.moveTo(rw.x0, rw.y0); m.lineTo(rw.x1, rw.y1); m.stroke()
     }
   } catch { mini = null }
-  return { islands, roads, mini }
+  return { islands, roads, mini, f1: circuit ? createF1Scene(circuit) : null }
 }
 
 /** a 128px grass tile with soft blades and the odd flower, deterministic */
@@ -101,43 +111,6 @@ function makeGrass(ctx: CanvasRenderingContext2D): CanvasPattern | null {
   } catch { return null }
 }
 
-/* ------------------------------------ cached sprites ------------------------------------ */
-
-const glowCache = new Map<string, HTMLCanvasElement | null>()
-/** a soft round glow in `color`, drawn with drawImage (much cheaper than shadowBlur) */
-function glow(color: string): HTMLCanvasElement | null {
-  const hit = glowCache.get(color)
-  if (hit !== undefined) return hit
-  let cv: HTMLCanvasElement | null = null
-  try {
-    cv = document.createElement('canvas')
-    cv.width = 64
-    cv.height = 64
-    const x = cv.getContext('2d')
-    if (x) {
-      x.fillStyle = color
-      x.fillRect(0, 0, 64, 64)
-      x.globalCompositeOperation = 'destination-in'
-      const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32)
-      gr.addColorStop(0, 'rgba(255,255,255,1)')
-      gr.addColorStop(0.35, 'rgba(255,255,255,0.45)')
-      gr.addColorStop(1, 'rgba(255,255,255,0)')
-      x.fillStyle = gr
-      x.fillRect(0, 0, 64, 64)
-    } else cv = null
-  } catch { cv = null }
-  glowCache.set(color, cv)
-  return cv
-}
-
-function drawGlow(ctx: CanvasRenderingContext2D, color: string, x: number, y: number, r: number, a: number) {
-  const s = glow(color)
-  if (!s || a <= 0) return
-  ctx.globalAlpha = a
-  ctx.drawImage(s, x - r, y - r, r * 2, r * 2)
-  ctx.globalAlpha = 1
-}
-
 /** screen-space vignette per viewport, rebuilt only when the size or vehicle kind changes */
 interface Vig { w: number; h: number; plane: boolean; g: CanvasGradient | null }
 const vigs: Vig[] = [{ w: 0, h: 0, plane: false, g: null }, { w: 0, h: 0, plane: false, g: null }]
@@ -156,48 +129,6 @@ function vignette(ctx: CanvasRenderingContext2D, pi: number, w: number, h: numbe
   }
   c.w = w; c.h = h; c.plane = plane; c.g = g
   return g
-}
-
-/* ------------------------------------ helpers ------------------------------------ */
-
-let fontU = 0
-let fTiny = ''
-let fSmall = ''
-let fMid = ''
-let fBig = ''
-let fHuge = ''
-function setFonts(u: number) {
-  if (u === fontU) return
-  fontU = u
-  fTiny = `700 ${Math.round(9.5 * u)}px ${FONT}`
-  fSmall = `600 ${Math.round(12 * u)}px ${FONT}`
-  fMid = `700 ${Math.round(16 * u)}px ${FONT}`
-  fBig = `700 ${Math.round(30 * u)}px ${FONT}`
-  fHuge = `800 ${Math.round(72 * u)}px ${FONT}`
-}
-
-function rrect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  ctx.beginPath()
-  if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, r)
-  else ctx.rect(x, y, w, h)
-}
-
-function panel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  rrect(ctx, x, y, w, h, r)
-  ctx.fill()
-}
-
-/** a HUD card: dark glass, hairline border, faint top sheen */
-function glass(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, u: number) {
-  rrect(ctx, x, y, w, h, r)
-  ctx.fillStyle = C.hud
-  ctx.fill()
-  ctx.strokeStyle = C.hudLine
-  ctx.lineWidth = Math.max(1, u)
-  ctx.stroke()
-  ctx.fillStyle = C.hudHi
-  rrect(ctx, x + 2 * u, y + 2 * u, w - 4 * u, Math.min(h * 0.42, 22 * u), Math.max(0, r - 2 * u))
-  ctx.fill()
 }
 
 /* ------------------------------------ particles & skid marks ------------------------------------ */
@@ -241,7 +172,7 @@ function addSkid(x0: number, y0: number, x1: number, y1: number, born: number) {
   skNext = (skNext + 1) % SKMAX
 }
 
-function emitFrom(j: number, kind: number, rate: number, dt: number, x: number, y: number, c: number, s: number, v: Vehicle) {
+function emitFrom(j: number, kind: number, rate: number, dt: number, x: number, y: number, c: number, s: number, v: Vehicle, wo = 11) {
   const k = j * 4 + kind
   emitAcc[k] = Math.min(4, emitAcc[k] + rate * dt)
   while (emitAcc[k] >= 1) {
@@ -253,12 +184,12 @@ function emitFrom(j: number, kind: number, rate: number, dt: number, x: number, 
       const sp = 90 + Math.random() * 80
       spawn(kind, x + jx, y + jy, -c * sp + (Math.random() - 0.5) * 60, -s * sp + (Math.random() - 0.5) * 60, 0.22 + Math.random() * 0.15, 2.2 + Math.random() * 1.5)
     } else {
-      // rear wheels sit 11 units either side of the centre line
-      const px = -s * 11 * side
-      const py = c * 11 * side
+      // rear wheels sit `wo` units either side of the centre line
+      const px = -s * wo * side
+      const py = c * wo * side
       const out = kind === P_SPLASH ? 55 : 18
       spawn(kind, x + px + jx, y + py + jy,
-        v.vx * 0.12 - c * 20 + (px / 11) * out * Math.random(), v.vy * 0.12 - s * 20 + (py / 11) * out * Math.random(),
+        v.vx * 0.12 - c * 20 + (px / wo) * out * Math.random(), v.vy * 0.12 - s * 20 + (py / wo) * out * Math.random(),
         kind === P_SPLASH ? 0.45 : kind === P_DUST ? 0.75 : 0.95, kind === P_SPLASH ? 2.6 : 5 + Math.random() * 3)
     }
   }
@@ -316,10 +247,32 @@ function updateFx(g: Game) {
       wheels[w] = lx; wheels[w + 1] = ly; wheels[w + 2] = rx; wheels[w + 3] = ry
       wheelOn[j] = skidding
     }
-    if (v.boostT > 0) {
-      const back = v.kind === 'plane' ? 32 : 24
-      emitFrom(j, P_SPARK, 50, dt, v.x - c * back, v.y - s * back, c, s, v)
+    const f = v.f1
+    if (f) {
+      // F1: rear tyres smoke when they slide or spin, fronts when they lock; dust on the grass
+      const spd = Math.abs(v.speed)
+      const bx = v.x - c * 13
+      const by = v.y - s * 13
+      const rearSlide = Math.max(f.slide[2], f.slide[3])
+      const sliding = f.surface !== 2 && (rearSlide > 0.35 || f.lock) && spd > 40
+      if (f.surface === 2 && spd > 40) emitFrom(j, P_DUST, 10 + spd * 0.06, dt, bx, by, c, s, v, 7)
+      else if (sliding) emitFrom(j, P_SMOKE, 10 + rearSlide * 22, dt, f.lock ? v.x + c * 15 : bx, f.lock ? v.y + s * 15 : by, c, s, v, 7)
+      const lx = bx - s * 7
+      const ly = by + c * 7
+      const rx = bx + s * 7
+      const ry = by - c * 7
+      const w = j * 4
+      if (sliding && wheelOn[j]) {
+        addSkid(wheels[w], wheels[w + 1], lx, ly, g.clock)
+        addSkid(wheels[w + 2], wheels[w + 3], rx, ry, g.clock)
+      }
+      wheels[w] = lx; wheels[w + 1] = ly; wheels[w + 2] = rx; wheels[w + 3] = ry
+      wheelOn[j] = sliding
+      if (f.hitCd > 0.4) emitFrom(j, P_SPARK, 300, dt, v.x, v.y, c, s, v)
     }
+    const a = v.air
+    if (a && a.crashT > 0) emitFrom(j, P_SMOKE, 14, dt, v.x, v.y, 0, -1, v, 4)
+    if (v.boostT > 0) emitFrom(j, P_SPARK, 50, dt, v.x - c * 24, v.y - s * 24, c, s, v)
   }
 }
 
@@ -454,6 +407,77 @@ function drawGround(ctx: CanvasRenderingContext2D, sc: Scene, x0: number, y0: nu
   ctx.setLineDash(NODASH)
 }
 
+const rwFont = `800 40px ${FONT}`
+/** the airfield: asphalt strip, edge and centre lines, threshold "piano keys", runway numbers and a windsock */
+function drawRunway(ctx: CanvasRenderingContext2D, g: Game, x0: number, y0: number, x1: number, y1: number) {
+  const r = g.world.runway
+  if (Math.max(r.x0, r.x1) + 200 < x0 || Math.min(r.x0, r.x1) - 200 > x1 || Math.max(r.y0, r.y1) + 200 < y0 || Math.min(r.y0, r.y1) - 200 > y1) return
+  const L = r.len
+  const H = r.half
+  ctx.save()
+  ctx.translate(r.x0, r.y0)
+  ctx.rotate(r.heading)
+  ctx.fillStyle = 'rgba(20,40,20,0.18)'
+  ctx.fillRect(-14, -H - 12, L + 28, H * 2 + 24)
+  ctx.fillStyle = '#b9b39d'
+  ctx.fillRect(-10, -H - 7, L + 20, H * 2 + 14)
+  ctx.fillStyle = '#3b4049'
+  ctx.fillRect(0, -H, L, H * 2)
+  ctx.fillStyle = 'rgba(255,255,255,0.05)'
+  ctx.fillRect(0, -H * 0.4, L, H * 0.8)
+  ctx.fillStyle = '#f2f2f2'
+  ctx.fillRect(0, -H + 4, L, 3)
+  ctx.fillRect(0, H - 7, L, 3)
+  for (let end = 0; end < 2; end++) {
+    const bx = end === 0 ? 8 : L - 8 - 34
+    for (let k = 0; k < 8; k++) {
+      const yy = -H + 12 + k * ((H * 2 - 24) / 8) + 1
+      if (Math.abs(yy + 3) < 8) continue
+      ctx.fillRect(bx, yy, 34, 6)
+    }
+    // touchdown zone bars
+    const tz = end === 0 ? 150 : L - 150 - 40
+    ctx.fillRect(tz, -H + 16, 40, 9)
+    ctx.fillRect(tz, H - 25, 40, 9)
+  }
+  ctx.strokeStyle = '#f2f2f2'
+  ctx.lineWidth = 3
+  ctx.setLineDash(RW_DASH)
+  ctx.beginPath(); ctx.moveTo(110, 0); ctx.lineTo(L - 110, 0); ctx.stroke()
+  ctx.setLineDash(NODASH)
+  // runway numbers = heading / 10 (north is up)
+  ctx.font = rwFont
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#f2f2f2'
+  ctx.save(); ctx.translate(75, 0); ctx.rotate(Math.PI / 2); ctx.fillText(RW_NUM[0], 0, 0); ctx.restore()
+  ctx.save(); ctx.translate(L - 75, 0); ctx.rotate(-Math.PI / 2); ctx.fillText(RW_NUM[1], 0, 0); ctx.restore()
+  ctx.restore()
+  // windsock beside the threshold: points where the wind blows to, fills out with wind speed
+  const wx = r.x0 + r.dx * 120 + r.dy * (H + 40)
+  const wy = r.y0 + r.dy * 120 - r.dx * (H + 40)
+  const w = g.wind
+  const k = Math.min(1, w.speed / 8)
+  ctx.save()
+  ctx.translate(wx, wy)
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'
+  ctx.beginPath(); ctx.arc(3, 4, 4, 0, TAU); ctx.fill()
+  ctx.fillStyle = '#d8d8d8'
+  ctx.beginPath(); ctx.arc(0, 0, 3.5, 0, TAU); ctx.fill()
+  ctx.rotate(Math.atan2(w.vy, w.vx))
+  const len = 14 + 22 * k
+  for (let sg = 0; sg < 4; sg++) {
+    ctx.fillStyle = sg % 2 === 0 ? '#ff6a2a' : '#ffffff'
+    const a0 = (sg / 4) * len
+    const a1 = ((sg + 1) / 4) * len
+    const h0 = 6 - 2.5 * (sg / 4)
+    const h1 = 6 - 2.5 * ((sg + 1) / 4)
+    ctx.beginPath(); ctx.moveTo(a0, -h0); ctx.lineTo(a1, -h1); ctx.lineTo(a1, h1); ctx.lineTo(a0, h0); ctx.fill()
+  }
+  ctx.restore()
+}
+const RW_NUM = ['13', '31']
+
 function drawTown(ctx: CanvasRenderingContext2D, world: World, x0: number, y0: number, x1: number, y1: number) {
   for (let i = 0; i < world.houses.length; i++) {
     const h = world.houses[i]
@@ -482,8 +506,7 @@ function drawTown(ctx: CanvasRenderingContext2D, world: World, x0: number, y0: n
   }
 }
 
-function drawTrees(ctx: CanvasRenderingContext2D, world: World, x0: number, y0: number, x1: number, y1: number) {
-  const t = world.trees
+function drawTrees(ctx: CanvasRenderingContext2D, t: Float32Array, x0: number, y0: number, x1: number, y1: number) {
   // shadows, then three tones of canopy: dark base, mid, sunlit cap (top-left)
   for (let pass = 0; pass < 4; pass++) {
     ctx.fillStyle = pass === 0 ? C.treeShadow : pass === 1 ? C.treeDark : pass === 2 ? C.treeMid : C.treeLight
@@ -523,13 +546,14 @@ function cloudPath(ctx: CanvasRenderingContext2D, world: World, x0: number, y0: 
 const CLOUD_LIFT = 1.2
 
 /** clouds float above the ground, so they are scaled around the camera and slide past faster (parallax) */
-function drawClouds(ctx: CanvasRenderingContext2D, world: World, cx: number, cy: number, hw: number, hh: number) {
+function drawClouds(ctx: CanvasRenderingContext2D, world: World, cx: number, cy: number, hw: number, hh: number, lift: number, alpha: number) {
   ctx.save()
   ctx.translate(cx, cy)
-  ctx.scale(CLOUD_LIFT, CLOUD_LIFT)
+  ctx.scale(lift, lift)
   ctx.translate(-cx, -cy)
-  const qw = hw / CLOUD_LIFT
-  const qh = hh / CLOUD_LIFT
+  ctx.globalAlpha = Math.min(1, alpha / 0.62)
+  const qw = hw / lift
+  const qh = hh / lift
   const x0 = cx - qw
   const x1 = cx + qw
   const y0 = cy - qh
@@ -543,6 +567,7 @@ function drawClouds(ctx: CanvasRenderingContext2D, world: World, cx: number, cy:
   ctx.fillStyle = 'rgba(255,255,255,0.5)'
   cloudPath(ctx, world, x0, y0, x1, y1, -10, -14)
   ctx.fill()
+  ctx.globalAlpha = 1
   ctx.restore()
 }
 
@@ -612,7 +637,15 @@ function drawPlane(ctx: CanvasRenderingContext2D, v: Vehicle, t: number, shadow:
     ctx.fillRect(-28, -12, 9, 24)
     return
   }
-  if (v.boostT > 0) drawFlame(ctx, -29, 5, 22, t)
+  const a = v.air
+  const wreck = !!a && a.crashT > 0
+  if (wreck) {
+    // a wreck: scorched ground, a dull broken plane and flickering fire
+    ctx.fillStyle = 'rgba(30,25,20,0.45)'
+    ctx.beginPath(); ctx.ellipse(0, 0, 42, 30, 0.4, 0, TAU); ctx.fill()
+    ctx.rotate(0.5)
+    ctx.globalAlpha = 0.75
+  }
   // tailplane and wings, with a shaded trailing edge and hairline outline
   ctx.fillStyle = '#f4f6fb'
   ctx.strokeStyle = 'rgba(20,30,50,0.28)'
@@ -640,11 +673,19 @@ function drawPlane(ctx: CanvasRenderingContext2D, v: Vehicle, t: number, shadow:
   ctx.beginPath(); ctx.ellipse(7, 0, 6.5, 4.2, 0, 0, TAU); ctx.fill()
   ctx.fillStyle = 'rgba(255,255,255,0.85)'
   ctx.beginPath(); ctx.ellipse(8.5, -1.4, 2.4, 1.1, 0, 0, TAU); ctx.fill()
-  // propeller disc + blade
-  ctx.fillStyle = 'rgba(255,255,255,0.22)'
-  ctx.beginPath(); ctx.ellipse(28.5, 0, 2, 12, 0, 0, TAU); ctx.fill()
+  if (wreck) {
+    ctx.globalAlpha = 1
+    drawGlow(ctx, '#ff8a3c', 0, 0, 34 + Math.sin(t * 23) * 4, 0.8)
+    return
+  }
+  // propeller: a blurred disc when it turns fast, a slow blade when idling, still when the engine is dead
+  const pw = a ? (a.fuel > 0 ? 0.25 + a.power : 0) : 1
+  if (pw > 0.3) {
+    ctx.fillStyle = 'rgba(255,255,255,0.22)'
+    ctx.beginPath(); ctx.ellipse(28.5, 0, 2, 12, 0, 0, TAU); ctx.fill()
+  }
   ctx.fillStyle = 'rgba(30,30,40,0.55)'
-  const spin = Math.sin(t * 90) * 11
+  const spin = pw > 0 ? Math.sin(t * (20 + 70 * pw)) * 11 : 11
   ctx.fillRect(27, -spin - 1, 3, spin * 2 + 2)
   // blinking wing-tip lights (red left, green right)
   const blink = Math.sin(t * 6) > 0.2 ? 1 : 0.35
@@ -717,9 +758,20 @@ function drawVehicles(ctx: CanvasRenderingContext2D, g: Game, viewer: number) {
     const v = vs[j]
     ctx.save()
     if (v.kind === 'plane') {
-      ctx.translate(v.x + 16, v.y + 24)
+      // the higher it flies, the further away (and smaller, fainter) its shadow falls
+      const k = planeLift(v.air ? v.air.alt : 0)
+      ctx.translate(v.x + 5 + 90 * k, v.y + 7 + 130 * k)
       ctx.rotate(v.heading)
+      const sc = 1 - 0.35 * k
+      ctx.scale(sc, sc)
+      ctx.globalAlpha = 1 - 0.55 * k
       drawPlane(ctx, v, g.clock, true)
+      ctx.globalAlpha = 1
+    } else if (v.kind === 'f1') {
+      ctx.translate(v.x + 3, v.y + 4)
+      ctx.rotate(v.heading)
+      ctx.fillStyle = 'rgba(0,0,0,0.22)'
+      rrect(ctx, -22, -9, 44, 18, 6); ctx.fill()
     } else {
       ctx.translate(v.x + 4, v.y + 6)
       ctx.rotate(v.heading)
@@ -735,7 +787,12 @@ function drawVehicles(ctx: CanvasRenderingContext2D, g: Game, viewer: number) {
     ctx.save()
     ctx.translate(v.x, v.y)
     ctx.rotate(v.heading)
-    if (v.kind === 'plane') drawPlane(ctx, v, g.clock, false)
+    if (v.kind === 'plane') {
+      // closer to the camera when high up
+      const sc = 1 + 0.4 * planeLift(v.air ? v.air.alt : 0)
+      ctx.scale(sc, sc)
+      drawPlane(ctx, v, g.clock, false)
+    } else if (v.kind === 'f1') drawF1Car(ctx, v, g.clock)
     else drawCar(ctx, v, g.clock)
     ctx.restore()
     if (vs.length > 1) {
@@ -755,16 +812,26 @@ const fMidWorld = `700 18px ${FONT}`
 
 /* ------------------------------------ HUD ------------------------------------ */
 
-function drawHud(ctx: CanvasRenderingContext2D, sc: Scene, g: Game, pi: number, x: number, y: number, w: number, h: number, u: number) {
+function drawHud(ctx: CanvasRenderingContext2D, sc: Scene, g: Game, pi: number, x: number, y: number, w: number, h: number, u: number, lift: number) {
   const v = g.vehicles[pi]
   const race = g.cfg.mode === 'race'
   const pad = 10 * u
   ctx.textBaseline = 'alphabetic'
   ctx.textAlign = 'left'
+  if (v.f1) {
+    drawF1Hud(ctx, g, pi, x, y, w, h, u, lift)
+    if (sc.f1) drawF1Mini(ctx, sc.f1, g, pi, x, y, w, h, u, lift)
+    drawCountdown(ctx, g, x, y, w, h, u)
+    return
+  }
+  if (v.air) drawPlaneHud(ctx, g, pi, x, y, w, h, u, lift)
+  else drawCarInfo(ctx, g, v, x + pad, y + pad, u, race)
+  drawRingArrow(ctx, g, v, x, y, w, h, u, race)
+  if (sc.mini) drawMini(ctx, sc.mini, g, pi, x + w - 118 * u - pad, y + h - 118 * u - pad - lift, 118 * u, u, race)
+  drawCountdown(ctx, g, x, y, w, h, u)
+}
 
-  // info panel
-  const px = x + pad
-  const py = y + pad
+function drawCarInfo(ctx: CanvasRenderingContext2D, g: Game, v: Vehicle, px: number, py: number, u: number, race: boolean) {
   const ph = (race ? 96 : 78) * u
   glass(ctx, px, py, 176 * u, ph, 12 * u, u)
   // player colour accent along the left edge
@@ -774,7 +841,7 @@ function drawHud(ctx: CanvasRenderingContext2D, sc: Scene, g: Game, pi: number, 
   ctx.beginPath(); ctx.arc(px + 18 * u, py + 17 * u, 4.5 * u, 0, TAU); ctx.fill()
   ctx.font = fSmall
   ctx.fillStyle = 'rgba(255,255,255,0.85)'
-  ctx.fillText(`${v.name} · ${v.kind === 'plane' ? 'Plane' : 'Car'}`, px + 30 * u, py + 21 * u)
+  ctx.fillText(`${v.name} · Car`, px + 30 * u, py + 21 * u)
   ctx.font = fBig
   ctx.fillStyle = '#ffffff'
   const kmh = String(Math.round(Math.abs(v.speed) * 0.45))
@@ -784,7 +851,7 @@ function drawHud(ctx: CanvasRenderingContext2D, sc: Scene, g: Game, pi: number, 
   ctx.fillText('km/h', px + 20 * u + kmh.length * 17 * u, py + 52 * u)
   // boost bar
   const ready = v.boostCd <= 0
-  const frac = v.boostT > 0 ? 1 : Math.max(0, Math.min(1, 1 - v.boostCd / (v.kind === 'plane' ? 4.5 : 4)))
+  const frac = v.boostT > 0 ? 1 : Math.max(0, Math.min(1, 1 - v.boostCd / BOOST_COOLDOWN))
   const bx = px + 16 * u
   const by = py + 62 * u
   const bw = 148 * u
@@ -808,8 +875,10 @@ function drawHud(ctx: CanvasRenderingContext2D, sc: Scene, g: Game, pi: number, 
     const shown = Math.min(RING_COUNT, v.finished ? RING_COUNT : (v.collected % RING_COUNT))
     ctx.fillText(`Rings ${shown}/${RING_COUNT}${g.cfg.laps > 1 ? `  ·  Lap ${lap}/${g.cfg.laps}` : ''}`, bx, py + 86 * u)
   }
+}
 
-  // arrow to the next ring
+/** arrow to the next ring */
+function drawRingArrow(ctx: CanvasRenderingContext2D, g: Game, v: Vehicle, x: number, y: number, w: number, h: number, u: number, race: boolean) {
   if (race && !v.finished && g.phase !== 'countdown') {
     const k = (v.collected % RING_COUNT) * 2
     const dx = g.world.rings[k] - v.x
@@ -833,17 +902,16 @@ function drawHud(ctx: CanvasRenderingContext2D, sc: Scene, g: Game, pi: number, 
       ctx.restore()
     }
   }
+}
 
-  // mini-map
-  if (sc.mini) {
-    const ms = 118 * u
-    const mx = x + w - ms - pad
-    const my = y + h - ms - pad
+function drawMini(ctx: CanvasRenderingContext2D, mini: HTMLCanvasElement, g: Game, pi: number, mx: number, my: number, ms: number, u: number, race: boolean) {
+  const v = g.vehicles[pi]
+  {
     glass(ctx, mx - 5 * u, my - 5 * u, ms + 10 * u, ms + 10 * u, 12 * u, u)
     ctx.save()
     rrect(ctx, mx, my, ms, ms, 8 * u)
     ctx.clip()
-    ctx.drawImage(sc.mini, mx, my, ms, ms)
+    ctx.drawImage(mini, mx, my, ms, ms)
     const s = ms / WORLD
     if (race) {
       const t0 = g.vehicles[0]
@@ -874,8 +942,11 @@ function drawHud(ctx: CanvasRenderingContext2D, sc: Scene, g: Game, pi: number, 
     }
     ctx.restore()
   }
+}
 
-  // countdown / GO, with a little pop on each number
+/** countdown / GO, with a little pop on each number */
+function drawCountdown(ctx: CanvasRenderingContext2D, g: Game, x: number, y: number, w: number, h: number, u: number) {
+  const race = g.cfg.mode === 'race'
   if (g.phase === 'countdown' || (race && g.time < 0.9 && g.phase === 'racing')) {
     const counting = g.phase === 'countdown'
     const label = counting ? String(Math.max(1, Math.ceil(g.countdown - 0.4))) : 'GO!'
@@ -905,10 +976,12 @@ function drawHud(ctx: CanvasRenderingContext2D, sc: Scene, g: Game, pi: number, 
 
 /* ------------------------------------ one viewport ------------------------------------ */
 
-function drawView(ctx: CanvasRenderingContext2D, sc: Scene, g: Game, pi: number, x: number, y: number, w: number, h: number) {
+function drawView(ctx: CanvasRenderingContext2D, sc: Scene, g: Game, pi: number, x: number, y: number, w: number, h: number, dpr: number) {
   const v = g.vehicles[pi]
   const plane = v.kind === 'plane'
-  const span = plane ? 900 : 700
+  const alt = v.air ? v.air.alt : 0
+  // higher = see more of the ground; a faster F1 car = look further ahead
+  const span = plane ? 900 + Math.min(700, alt * 2.2) : v.f1 ? 640 + Math.min(620, Math.abs(v.speed) * 0.85) : 700
   const zoom = Math.max(0.25, Math.min(w, h) / span)
   const hw = w / zoom / 2
   const hh = h / zoom / 2
@@ -927,26 +1000,45 @@ function drawView(ctx: CanvasRenderingContext2D, sc: Scene, g: Game, pi: number,
   ctx.scale(zoom, zoom)
   ctx.translate(-v.camX, -v.camY)
 
-  drawGround(ctx, sc, x0, y0, x1, y1, g.cfg.calm ? 0 : g.clock)
-  drawSkids(ctx, g, x0, y0, x1, y1)
-  drawTown(ctx, g.world, x0, y0, x1, y1)
-  drawTrees(ctx, g.world, x0, y0, x1, y1)
-  drawParticles(ctx, g, x0, y0, x1, y1)
-  // cloud shadows on the ground
-  ctx.fillStyle = 'rgba(10,40,70,0.12)'
-  cloudPath(ctx, g.world, x0, y0, x1, y1, 70, 95)
-  ctx.fill()
-  if (g.cfg.mode === 'race') drawRings(ctx, g, x0, y0, x1, y1)
+  const above = alt > CLOUD_TOP
+  if (sc.f1 && g.circuit) {
+    drawCircuit(ctx, sc.f1, g, sc.grass || C.grass, x0, y0, x1, y1)
+    drawSkids(ctx, g, x0, y0, x1, y1)
+    drawTrees(ctx, g.circuit.trees, x0, y0, x1, y1)
+    drawParticles(ctx, g, x0, y0, x1, y1)
+  } else {
+    drawGround(ctx, sc, x0, y0, x1, y1, g.cfg.calm ? 0 : g.clock)
+    drawRunway(ctx, g, x0, y0, x1, y1)
+    drawSkids(ctx, g, x0, y0, x1, y1)
+    drawTown(ctx, g.world, x0, y0, x1, y1)
+    drawTrees(ctx, g.world.trees, x0, y0, x1, y1)
+    drawParticles(ctx, g, x0, y0, x1, y1)
+    // cloud shadows on the ground
+    ctx.fillStyle = 'rgba(10,40,70,0.12)'
+    cloudPath(ctx, g.world, x0, y0, x1, y1, 70, 95)
+    ctx.fill()
+    if (g.cfg.mode === 'race') drawRings(ctx, g, x0, y0, x1, y1)
+    // above the cloud tops the layer lies under the plane
+    if (plane && above) drawClouds(ctx, g.world, v.camX, v.camY, hw, hh, 1, 0.9)
+  }
   drawVehicles(ctx, g, pi)
-  if (plane) drawClouds(ctx, g.world, v.camX, v.camY, hw, hh)
+  if (plane && !above) drawClouds(ctx, g.world, v.camX, v.camY, hw, hh, CLOUD_LIFT, alt > CLOUD_BASE - 60 ? 0.85 : 0.62)
   ctx.restore()
 
   // screen-space vignette (haze when flying, a soft darkening when driving)
   ctx.translate(x, y)
   ctx.fillStyle = vignette(ctx, pi, w, h, plane)
   ctx.fillRect(0, 0, w, h)
+  // inside a cloud: white-out, only the instruments are left
+  if (v.air && v.air.cloud > 0.02) {
+    ctx.globalAlpha = Math.min(0.93, v.air.cloud * 0.93)
+    ctx.fillStyle = '#e9eef4'
+    ctx.fillRect(0, 0, w, h)
+    ctx.globalAlpha = 1
+  }
   ctx.translate(-x, -y)
-  drawHud(ctx, sc, g, pi, x, y, w, h, u)
+  const lift = g.cfg.touch && pi === 0 ? 150 * dpr : 0
+  drawHud(ctx, sc, g, pi, x, y, w, h, u, lift)
   ctx.restore()
 }
 
@@ -958,22 +1050,22 @@ export function drawGame(ctx: CanvasRenderingContext2D, sc: Scene, g: Game, W: n
   ctx.fillStyle = C.gap
   ctx.fillRect(0, 0, W, H)
   const n = g.vehicles.length
-  if (n === 1) drawView(ctx, sc, g, 0, 0, 0, W, H)
+  if (n === 1) drawView(ctx, sc, g, 0, 0, 0, W, H, dpr)
   else {
     const gap = Math.round(4 * dpr)
     if (W >= H * 1.1) {
       const vw = Math.floor((W - gap) / 2)
-      drawView(ctx, sc, g, 0, 0, 0, vw, H)
-      drawView(ctx, sc, g, 1, vw + gap, 0, W - vw - gap, H)
+      drawView(ctx, sc, g, 0, 0, 0, vw, H, dpr)
+      drawView(ctx, sc, g, 1, vw + gap, 0, W - vw - gap, H, dpr)
     } else {
       const vh = Math.floor((H - gap) / 2)
-      drawView(ctx, sc, g, 0, 0, 0, W, vh)
-      drawView(ctx, sc, g, 1, 0, vh + gap, W, H - vh - gap)
+      drawView(ctx, sc, g, 0, 0, 0, W, vh, dpr)
+      drawView(ctx, sc, g, 1, 0, vh + gap, W, H - vh - gap, dpr)
     }
   }
   // shared timer, top centre
   const u = Math.max(0.7, Math.min(1.5, Math.min(W, H) / 560))
-  const label = g.cfg.mode === 'race' ? (g.phase === 'countdown' ? 'Get ready' : fmtTime(g.time)) : 'Free roam'
+  const label = g.cfg.mode === 'race' ? (g.phase === 'countdown' ? 'Get ready' : fmtTime(g.time)) : g.circuit ? 'Practice' : 'Free roam'
   ctx.font = fMid
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'

@@ -37,6 +37,10 @@ export interface Reply {
   /** every line of the answer */
   lines: string[]
   link?: Link
+  /** when set, the UI should go to this route right away (e.g. "play a game" -> /game) */
+  nav?: string
+  /** extra quick-action buttons shown under the answer */
+  actions?: Link[]
 }
 
 /* ---------------------------------------------------------------- text helpers */
@@ -58,7 +62,7 @@ const CONTRACTIONS: [RegExp, string][] = [
   [/\bwhat'?s\b/g, 'what is'], [/\bwhere'?s\b/g, 'where is'], [/\bhow'?s\b/g, 'how is'], [/\bwho'?s\b/g, 'who is'], [/\bthat'?s\b/g, 'that is'],
   [/\bit'?s\b/g, 'it is'], [/\bi'?m\b/g, 'i am'], [/\bi'?ve\b/g, 'i have'], [/\bi'?ll\b/g, 'i will'], [/\byou'?re\b/g, 'you are'],
   [/\bdon'?t\b/g, 'do not'], [/\bdoesn'?t\b/g, 'does not'], [/\bdidn'?t\b/g, 'did not'], [/\bcan'?t\b/g, 'can not'], [/\bcannot\b/g, 'can not'],
-  [/\bwon'?t\b/g, 'will not'], [/\bisn'?t\b/g, 'is not'], [/\bwanna\b/g, 'want to'], [/\bgonna\b/g, 'going to'], [/\bgotta\b/g, 'got to'],
+  [/\bwon'?t\b/g, 'will not'], [/\bisn'?t\b/g, 'is not'], [/\bwanna\b/g, 'want to'], [/\blet'?s (play|go|fly|drive|race)\b/g, 'let us $1'], [/\bgonna\b/g, 'going to'], [/\bgotta\b/g, 'got to'],
   [/\bu\b/g, 'you'], [/\bur\b/g, 'your'], [/\br\b/g, 'are'], [/\bpls\b|\bplz\b|\bplease\b/g, ' '], [/\bthx\b|\btnx\b|\bthanx\b|\bty\b/g, 'thanks'],
   [/\bidk\b/g, 'i do not know'], [/\bwat\b/g, 'what'], [/\bprem\b/g, 'premium'], [/\bhw\b/g, 'how'],[/\bpremuim\b|\bprimium\b|\bpremim\b/g, 'premium'], [/\bauto-?renew\b/g, 'autorenew'], [/\bjump scare/g, 'jumpscare'],
   [/\bcheck ?out\b/g, 'checkout'], [/\bx([35])\b/g, 'x$1'],
@@ -88,7 +92,7 @@ function osa(a: string, b: string): number {
 }
 
 /** Words that are never "fixed" by fuzzy matching (they are real words that merely look like keywords). */
-const NOFUZZY = new Set('hard card cart care cars game same plan play real read head heal hear that than then them they this what when with have here hers home hope hour just like line list live look made make many more most much must name need next nice only over page part pick plus rule safe save seen send show side some soon star stay stop sure take talk tell time turn used user very want warm week well went were will wish wood word work year your zero fact face fake fast file fill find fire fish food form free from full gift give goal good gold grab grow half hand hate help high hold hurt idea join keep kind king know lack last late lead left less life lift lost love luck mind miss mode moon move near news none note once open pass past path pray pull push race rank rate rest rich ride rise road rock role room rose rush seem sell sent ship shop sign sing skip slow soft song sort spot step swim tale team tell tent test tiny told tool tour tree true type unit upon vote wait wake walk wall wave wear weird wild wind wing wise wolf wore yard zone'.split(' '))
+const NOFUZZY = new Set('plane planes airplane airplanes flying driving racing hard card cart care cars game same plan play real read head heal hear that than then them they this what when with have here hers home hope hour just like line list live look made make many more most much must name need next nice only over page part pick plus rule safe save seen send show side some soon star stay stop sure take talk tell time turn used user very want warm week well went were will wish wood word work year your zero fact face fake fast file fill find fire fish food form free from full gift give goal good gold grab grow half hand hate help high hold hurt idea join keep kind king know lack last late lead left less life lift lost love luck mind miss mode moon move near news none note once open pass past path pray pull push race rank rate rest rich ride rise road rock role room rose rush seem sell sent ship shop sign sing skip slow soft song sort spot step swim tale team tell tent test tiny told tool tour tree true type unit upon vote wait wake walk wall wave wear weird wild wind wing wise wolf wore yard zone'.split(' '))
 
 function sim(a: Tok, b: Tok, fuzzy: boolean): number {
   if (a.raw === b.raw) return 1
@@ -534,6 +538,39 @@ function factLines(h: FactHit): { lines: string[]; link: Link } {
   }
 }
 
+/* ---------------------------------------------------------------- games: "play", "fly", "f1" ... -> /game */
+
+export const GAME_ACTIONS: Link[] = [
+  { to: '/trivia', label: 'Trivia' },
+  { to: '/real-or-fake', label: 'Real or Fake' },
+  { to: '/mystery', label: 'Mystery Lab' },
+  { to: '/daily', label: 'Daily' },
+]
+/** Words that point at the Fly & Drive game (typos allowed for 5+ letters). */
+const GAME_WORDS = ['game', 'games', 'gaming', 'play', 'playing', 'fly', 'flying', 'drive', 'driving', 'plane', 'planes', 'airplane', 'aeroplane', 'jet', 'pilot', 'f1', 'formula', 'racing', 'race', 'racer', 'car', 'cars'].map(mkTok)
+/** Clear "I want to play" signals: these win even in longer sentences. */
+const PLAY_CUE = /\b(play|playing|game|games|gaming|let us (go )?(fly|drive|race)|(want to|i will|lets) (fly|drive|race|go racing))\b|^(open|start|launch|take me to|go to|show me) /
+/** A specific game is named: its own intent (with a button) answers instead. */
+const OTHER_GAME = /\b(trivia|quiz|real or fake|true or false|mystery|mysteries|lab|daily|quests?|flashcards?)\b/
+const QUESTION = /^(how|what|why|when|where|who|which|is|are|was|were|does|do|did|can|could|would|should|tell me|did you know)\b/
+const FACT_CUE = /\b(did you know|tell me about|fact|facts|what do you know about|know anything about|info about|information about)\b/
+
+/**
+ * True when the message asks to play the games (the Fly & Drive game) rather than asking a question.
+ * Short messages ("plane", "f1 racing", "play") navigate; longer factual questions ("how do planes fly?") do not,
+ * unless they say "play" / "game" explicitly. A stronger site intent ("play music", "xp from games") wins.
+ */
+function wantsGames(norm: string, ranked: Ranked[]): boolean {
+  const toks = tokenize(norm)
+  if (!toks.length || toks.length > 12) return false
+  const hit = toks.some((t) => GAME_WORDS.some((g) => sim(t, g, t.raw.length >= 5 && !VOCAB.has(t.raw) && !NOFUZZY.has(t.raw)) >= 0.8))
+  if (!hit || OTHER_GAME.test(norm)) return false
+  if (ranked.some((r) => { const c = BY_ID.get(r.id); return !!c && !c.special && r.own >= 4 })) return false
+  if (PLAY_CUE.test(norm)) return !FACT_CUE.test(norm) || /\b(play|game|games)\b/.test(norm)
+  if (FACT_CUE.test(norm)) return false
+  return QUESTION.test(norm) ? false : toks.length <= 4
+}
+
 /* ---------------------------------------------------------------- quiz */
 
 const optsOf = (t: TriviaItem) => { const o = shuffled([...t.options]); return { opts: o, correct: o.indexOf(t.options[0]) } }
@@ -613,8 +650,9 @@ export function respond(input: string, o: Options): Reply {
     const q = mem.quiz
     const attempt = parseAttempt(norm, q)
     if (attempt === null) {
-      const top = rank(norm, ctx)[0]
-      if (top && top.score >= 4) mem.quiz = null // a different question: drop the quiz
+      const all = rank(norm, ctx)
+      const top = all[0]
+      if ((top && top.score >= 4) || wantsGames(norm, all)) mem.quiz = null // a different question: drop the quiz
       else {
         mem.quiz = null
         const ans = q.opts[q.correct]
@@ -636,6 +674,11 @@ export function respond(input: string, o: Options): Reply {
   const top = ranked[0]
 
   const topId = top && top.score >= MIN ? top.id : null
+
+  if (wantsGames(norm, ranked)) {
+    const r = finish('games', ['Taking you to the games! 🎮', 'Fly & Drive is opening. Want something else? Pick a game below.'], undefined, { topic: 'games' })
+    return { ...r, nav: '/game', actions: GAME_ACTIONS }
+  }
 
   /* fact / again / quiz handlers share the same "facts" path */
   const serveFact = (): Reply => {

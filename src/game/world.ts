@@ -13,6 +13,8 @@ export const T_ROAD = 2
 export const ROAD_HALF = 40
 
 export interface Blob { cx: number; cy: number; rx: number; ry: number; p1: number; p2: number }
+/** the airfield: a straight strip from (x0, y0) to (x1, y1); dx/dy is the unit direction, half the half-width */
+export interface Runway { x0: number; y0: number; x1: number; y1: number; dx: number; dy: number; len: number; half: number; heading: number }
 export interface House { x: number; y: number; w: number; h: number; roof: number }
 
 export interface World {
@@ -32,6 +34,9 @@ export interface World {
   clouds: Float32Array
   /** per player: x, y, heading */
   starts: Float32Array
+  runway: Runway
+  /** per player plane start on the runway threshold: x, y, heading */
+  planeStarts: Float32Array
 }
 
 /** small seeded random generator (mulberry32) so every game has the same map */
@@ -66,6 +71,33 @@ function blobPolygon(b: Blob, n: number): Float32Array {
     out[i * 2 + 1] = b.cy + Math.sin(th) * b.ry * r
   }
   return out
+}
+
+/** is (x, y) on the runway (optionally grown by `margin` world units)? */
+export function onRunway(r: Runway, x: number, y: number, margin = 0): boolean {
+  const px = x - r.x0
+  const py = y - r.y0
+  const a = px * r.dx + py * r.dy
+  if (a < -margin || a > r.len + margin) return false
+  const b = -px * r.dy + py * r.dx
+  return b <= r.half + margin && b >= -r.half - margin
+}
+
+function makeRunway(x0: number, y0: number, x1: number, y1: number, half: number): Runway {
+  const len = Math.hypot(x1 - x0, y1 - y0)
+  return { x0, y0, x1, y1, dx: (x1 - x0) / len, dy: (y1 - y0) / len, len, half, heading: Math.atan2(y1 - y0, x1 - x0) }
+}
+
+function stampRunway(grid: Uint8Array, r: Runway) {
+  const x0 = Math.max(0, Math.floor((Math.min(r.x0, r.x1) - r.half * 2) / CELL))
+  const x1 = Math.min(GN - 1, Math.floor((Math.max(r.x0, r.x1) + r.half * 2) / CELL))
+  const y0 = Math.max(0, Math.floor((Math.min(r.y0, r.y1) - r.half * 2) / CELL))
+  const y1 = Math.min(GN - 1, Math.floor((Math.max(r.y0, r.y1) + r.half * 2) / CELL))
+  for (let cy = y0; cy <= y1; cy++) {
+    for (let cx = x0; cx <= x1; cx++) {
+      if (onRunway(r, (cx + 0.5) * CELL, (cy + 0.5) * CELL, CELL * 0.6)) grid[cy * GN + cx] = T_ROAD
+    }
+  }
 }
 
 export function terrainAt(w: World, x: number, y: number): number {
@@ -154,7 +186,18 @@ export function buildWorld(seed = 7): World {
   const roadClosed = [true, false, false]
   roads.forEach((r, i) => stampRoad(grid, r, roadClosed[i]))
 
-  const w: World = { grid, blobs, islands, roads, roadClosed, rings, trees: new Float32Array(0), houses: [], clouds: new Float32Array(0), starts: new Float32Array(6) }
+  // the airfield: a 171 m strip across the north-west of the big island (1 world unit = 1/8 m)
+  const runway = makeRunway(930, 930, 1900, 1900, 72)
+  stampRunway(grid, runway)
+  const planeStarts = new Float32Array(6)
+  for (let p = 0; p < 2; p++) {
+    const side = p === 0 ? -1 : 1
+    planeStarts[p * 3] = runway.x0 + runway.dx * 46 - runway.dy * 35 * side
+    planeStarts[p * 3 + 1] = runway.y0 + runway.dy * 46 + runway.dx * 35 * side
+    planeStarts[p * 3 + 2] = runway.heading
+  }
+
+  const w: World = { grid, blobs, islands, roads, roadClosed, rings, trees: new Float32Array(0), houses: [], clouds: new Float32Array(0), starts: new Float32Array(6), runway, planeStarts }
 
   // a little town along the two streets
   const houses: House[] = []

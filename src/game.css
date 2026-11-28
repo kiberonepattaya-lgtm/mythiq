@@ -20,6 +20,15 @@
   height: 100%;
 }
 
+/* the 2D HUD drawn over the 3D view */
+.gm-hud {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .gm-overlay {
   position: absolute;
   inset: 0;
@@ -146,4 +155,18 @@
   min-height: 0;
   height: auto;
   border-radius: 0.8rem;
+}
+
+/* smaller round buttons for the extra plane / F1 controls */
+.gm-tbtn-sm {
+  width: 3.4rem;
+  height: 3.4rem;
+  font-size: 0.72rem;
+}
+.gm-tbtn-thr {
+  background: radial-gradient(circle at 35% 30%, rgb(255 200 120 / 0.4), rgb(10 12 26 / 0.55) 70%);
+}
+.gm-tbtn-drs {
+  background: radial-gradient(circle at 35% 30%, rgb(120 255 170 / 0.5), rgb(20 120 70 / 0.55) 70%);
+  border-color: rgb(160 255 200 / 0.7);
 }
