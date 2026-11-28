@@ -1,0 +1,30 @@
+import type { Fact, TriviaItem } from './types'
+
+// Shown only while Christmas mode is on (a Pro theme).
+
+export const CHRISTMAS_FACTS: Fact[] = [
+  { id: 'xm-1', cat: 'history', title: 'Santa wore red long before the soda ads', hook: 'The red-suited Santa is not a Coca-Cola invention.', body: 'Illustrator Thomas Nast drew a plump, red-suited Santa for Harper’s Weekly in the 1860s, and red-clad Santas appeared in ads decades before Coca-Cola’s 1930s campaigns. The company popularised the look; it did not create it.', source: 'Smithsonian Magazine; Encyclopaedia Britannica', status: 'myth' },
+  { id: 'xm-2', cat: 'history', title: 'The first documented Christmas tree', hook: 'A 1605 record from Strasbourg.', body: 'The earliest widely accepted written record of a decorated Christmas tree comes from Strasbourg in 1605, which mentions fir trees set up in homes and decorated with paper roses, apples and sweets.', source: 'Encyclopaedia Britannica — Christmas tree', status: 'established' },
+  { id: 'xm-3', cat: 'weird', title: 'Rudolph began as a department-store giveaway', hook: 'The red-nosed reindeer is an ad-copy hero.', body: 'Robert L. May wrote “Rudolph the Red-Nosed Reindeer” in 1939 for the Montgomery Ward department store, which handed out millions of copies of the booklet. The famous song followed in 1949.', source: 'Library of Congress; Montgomery Ward records', status: 'established' },
+  { id: 'xm-4', cat: 'space', title: '“Jingle Bells” was the first song played from space', hook: 'A prank with a harmonica and sleigh bells in 1965.', body: 'On 16 December 1965, astronauts Wally Schirra and Tom Stafford of Gemini 6A reported a “UFO” and then played “Jingle Bells” on a smuggled harmonica and small bells.', source: 'NASA history archives', status: 'established' },
+  { id: 'xm-5', cat: 'history', title: 'Boston once banned Christmas', hook: 'Celebrating could cost you five shillings.', body: 'From 1659 to 1681 the Massachusetts Bay Colony’s Puritan leaders fined anyone caught observing Christmas with feasting or idleness. The ban was lifted when the colony came under English rule.', source: 'Massachusetts Historical Society', status: 'established' },
+  { id: 'xm-6', cat: 'history', title: 'The Christmas Truce of 1914', hook: 'Soldiers on both sides put down their rifles.', body: 'During the first Christmas of World War I, soldiers along parts of the Western Front stopped fighting, exchanged greetings and in places met in no man’s land. It was local and unofficial, and it never happened again on that scale.', source: 'Imperial War Museums', status: 'established' },
+  { id: 'xm-7', cat: 'weird', title: 'In Japan, Christmas means fried chicken', hook: 'A 1970s marketing campaign became a tradition.', body: 'KFC Japan’s “Kurisumasu ni wa Kentakkii” campaign, launched in 1974, turned a bucket of fried chicken into a Christmas meal that many families still pre-order weeks ahead.', source: 'BBC Culture; KFC Japan', status: 'established' },
+  { id: 'xm-8', cat: 'animals', title: 'Poinsettias are not deadly poison', hook: 'A holiday myth about a holiday plant.', body: 'Poinsettia sap can cause mild stomach upset or skin irritation, but studies and poison-control data show it is not lethal to people or pets. Eating a leaf is unpleasant, not dangerous.', source: 'Ohio State University poison data review; ASPCA', status: 'myth' },
+]
+
+let n = 0
+const q = (diff: TriviaItem['diff'], text: string, options: TriviaItem['options'], explanation: string, cat: TriviaItem['cat'] = 'history'): TriviaItem => ({ id: `xt-${++n}`, cat, diff, q: text, options, explanation })
+
+export const CHRISTMAS_TRIVIA: TriviaItem[] = [
+  q('easy', 'In which year was “Rudolph the Red-Nosed Reindeer” first written?', ['1939', '1925', '1949', '1955'], 'Robert L. May wrote the story in 1939 for Montgomery Ward; the song came in 1949.', 'weird'),
+  q('medium', 'Which illustrator is credited with shaping the modern, red-suited image of Santa in the 1860s?', ['Thomas Nast', 'Norman Rockwell', 'Haddon Sundblom', 'Clement Moore'], 'Thomas Nast’s Harper’s Weekly drawings set the look; Sundblom’s Coca-Cola paintings came much later.'),
+  q('medium', 'Where was the first widely accepted written record of a Christmas tree made, in 1605?', ['Strasbourg', 'Vienna', 'London', 'Oslo'], 'A 1605 Strasbourg record describes decorated fir trees in homes.'),
+  q('medium', 'Which mission’s astronauts played “Jingle Bells” from orbit in 1965?', ['Gemini 6A', 'Apollo 8', 'Mercury 7', 'Skylab 2'], 'Schirra and Stafford performed it as a gag during Gemini 6A.', 'space'),
+  q('easy', 'Which famous 1914 event saw soldiers pause fighting on the Western Front at Christmas?', ['The Christmas Truce', 'The Armistice', 'The Great Retreat', 'The Winter Pact'], 'It was an informal, local ceasefire during World War I.'),
+  q('hard', 'Which colony banned Christmas celebrations between 1659 and 1681?', ['Massachusetts Bay Colony', 'Virginia Colony', 'Plymouth Colony', 'New Netherland'], 'Puritan leaders in the Massachusetts Bay Colony fined people for observing the day.'),
+  q('easy', 'Which food has become a Christmas tradition in Japan?', ['Fried chicken', 'Roast turkey', 'Sushi cake', 'Ramen'], 'KFC’s 1974 campaign made fried chicken a seasonal favourite.', 'weird'),
+  q('medium', 'How dangerous is a poinsettia plant to people, according to poison-control data?', ['Mildly irritating, not deadly', 'Lethal if touched', 'Completely harmless to eat', 'Causes hallucinations'], 'The sap may upset the stomach or irritate skin, but it is not lethal.', 'animals'),
+  q('hard', 'Who actually made the red-suited Santa look popular long before Coca-Cola’s 1930s ads?', ['Illustrators and advertisers of the 1800s', 'Coca-Cola’s first chemists', 'The Catholic Church in 1700', 'Walt Disney'], 'Red-clad Santas were everywhere in the 1800s; Coca-Cola popularised, not invented, the look.'),
+  q('easy', 'Which Apollo mission orbited the Moon on Christmas Eve 1968 and read from Genesis?', ['Apollo 8', 'Apollo 11', 'Apollo 13', 'Apollo 17'], 'Apollo 8’s Christmas Eve broadcast was one of the most-watched of its time.', 'space'),
+]

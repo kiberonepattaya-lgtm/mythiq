@@ -1,0 +1,88 @@
+/* =====================================================================================
+   Motion layer. Everything here is flat, short (150-500ms) and GPU-friendly (transform / opacity).
+   It is all switched off by Focus mode (html[data-focus="on"]) and by prefers-reduced-motion.
+   ===================================================================================== */
+
+/* ---------- micro-interactions ---------- */
+@keyframes chip-pop { 0% { scale: 1; } 40% { scale: 1.08; } 100% { scale: 1; } }
+.chip[aria-pressed="true"] { animation: chip-pop 0.26s cubic-bezier(0.3, 1.5, 0.5, 1); }
+
+@keyframes num-pop { 0% { scale: 1; } 35% { scale: 1.35; } 100% { scale: 1; } }
+.num-pop { display: inline-block; animation: num-pop 0.32s cubic-bezier(0.3, 1.5, 0.5, 1); }
+
+/* toggle thumbs overshoot a little when they snap across */
+[role="switch"] span { transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); transition-duration: 0.22s; }
+
+/* lift for tiles that are not .surface (category tiles, trending cards) */
+.hover-lift { transition: translate 0.2s ease, box-shadow 0.2s ease; }
+.hover-lift:hover { translate: 0 -4px; }
+
+/* chart bars grow from the baseline */
+@keyframes bar-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.bar-grow { transform-box: fill-box; transform-origin: 50% 100%; animation: bar-grow 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+/* ---------- scene backdrops (Atmosphere) ---------- */
+@keyframes tile-drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(200px, 200px, 0); } }
+@keyframes wave-x { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-400px, 0, 0); } }
+@keyframes px-rise { 0% { transform: translate3d(0, 0, 0); opacity: 0; } 10% { opacity: 0.7; } 90% { opacity: 0.7; } 100% { transform: translate3d(var(--dx, 0px), -110vh, 0); opacity: 0; } }
+@keyframes ray-pulse { 0%, 100% { opacity: 0.12; transform: skewX(-18deg) translate3d(0, 0, 0); } 50% { opacity: 0.34; transform: skewX(-18deg) translate3d(24px, 0, 0); } }
+@keyframes planet-bob { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(-8px, -14px, 0); } }
+@keyframes fish-bob { 0%, 100% { transform: translate3d(0, -6px, 0); } 50% { transform: translate3d(0, 6px, 0); } }
+
+.atm-blob { position: absolute; border-radius: 9999px; will-change: transform; }
+
+.atm-stars { position: absolute; left: -200px; top: -200px; right: 0; bottom: 0; will-change: transform;
+  background-size: 200px 200px;
+  background-image:
+    radial-gradient(1px 1px at 22px 34px, rgb(255 255 255 / 0.9), transparent),
+    radial-gradient(1.5px 1.5px at 96px 88px, rgb(255 255 255 / 0.8), transparent),
+    radial-gradient(1px 1px at 158px 24px, rgb(200 220 255 / 0.9), transparent),
+    radial-gradient(1px 1px at 60px 150px, rgb(255 255 255 / 0.7), transparent),
+    radial-gradient(1.5px 1.5px at 176px 164px, rgb(255 220 255 / 0.8), transparent);
+  animation: tile-drift 140s linear infinite; }
+
+.atm-planet { position: absolute; border-radius: 9999px; animation: planet-bob 14s ease-in-out infinite; will-change: transform;
+  background: radial-gradient(circle at 32% 30%, #8d9bff, #4b3fbf 62%, #231a6b); }
+.atm-planet::after { content: ""; position: absolute; left: -38%; right: -38%; top: 41%; height: 18%; border-radius: 9999px;
+  border: 3px solid rgb(255 200 255 / 0.5); transform: rotate(-18deg); }
+
+.atm-wave { position: absolute; left: 0; width: calc(100% + 400px); height: 40px; will-change: transform; animation: wave-x 14s linear infinite;
+  background-repeat: repeat-x; background-size: 400px 40px;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='40' viewBox='0 0 400 40'><path d='M0 20 Q100 0 200 20 T400 20 V40 H0Z' fill='white' fill-opacity='0.09'/></svg>"); }
+
+.atm-fish { position: absolute; left: 0; animation: sprite-run linear infinite; will-change: transform; }
+.atm-fish > i { display: block; position: relative; width: 28px; height: 12px; border-radius: 50%; background: rgb(150 240 255 / 0.55); animation: fish-bob 3.4s ease-in-out infinite; }
+.atm-fish > i::after { content: ""; position: absolute; left: -8px; top: 1px; border-style: solid; border-width: 5px 10px 5px 0; border-color: transparent rgb(150 240 255 / 0.55) transparent transparent; }
+
+.atm-px { position: absolute; bottom: -20px; animation: px-rise linear infinite; will-change: transform; }
+
+.atm-ray { position: absolute; top: -10vh; height: 80vh; transform: skewX(-18deg); will-change: transform, opacity;
+  background: linear-gradient(to bottom, rgb(220 255 190 / 0.5), transparent 85%); animation: ray-pulse ease-in-out infinite; }
+
+.atm-leaf { position: absolute; top: 0; width: 12px; height: 12px; border-radius: 0 100% 0 100%; animation: leaf-fall linear infinite; will-change: transform; }
+
+/* ---------- Focus mode and reduced motion: nothing moves, no confetti ---------- */
+:root[data-focus="on"] *, :root[data-focus="on"] *::before, :root[data-focus="on"] *::after { animation: none !important; transition: none !important; }
+:root[data-focus="on"] button:active, :root[data-focus="on"] a:active { scale: none !important; }
+:root[data-focus="on"] .hover-lift:hover { translate: none; }
+:root[data-focus="on"] .confetti-canvas, :root[data-focus="on"] .celebrate-banner, :root[data-focus="on"] .route-bar { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chip[aria-pressed="true"], .num-pop, .bar-grow, .atm-stars, .atm-planet, .atm-wave, .atm-fish, .atm-fish > i, .atm-px, .atm-ray, .atm-leaf { animation: none !important; }
+  .hover-lift:hover { translate: none; }
+  .atm-fish, .atm-px, .atm-leaf { display: none; }
+  .confetti-canvas, .celebrate-banner, .route-bar { display: none !important; }
+  button:active, a:active { scale: none !important; }
+}
+
+/* Easter eggs (components/EasterEggs.tsx). Only started when motion is allowed. */
+html.egg-busy { overflow-x: clip; }
+@keyframes egg-roll { to { transform: rotate(360deg); } }
+.egg-roll { animation: egg-roll 1.2s cubic-bezier(0.45, 0, 0.2, 1); }
+html.egg-busy body { transition: transform 0.8s cubic-bezier(0.45, 0, 0.2, 1); }
+.egg-flip { transform: rotate(180deg); }
+@keyframes egg-hue {
+  from { -webkit-backdrop-filter: hue-rotate(0deg) saturate(1.5); backdrop-filter: hue-rotate(0deg) saturate(1.5); }
+  to { -webkit-backdrop-filter: hue-rotate(360deg) saturate(1.5); backdrop-filter: hue-rotate(360deg) saturate(1.5); }
+}
+.egg-rainbow { position: fixed; inset: 0; z-index: 95; pointer-events: none; animation: egg-hue 1.6s linear infinite; }

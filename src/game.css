@@ -1,0 +1,130 @@
+/* Fly & Drive (src/pages/Game.tsx). Flat, theme-aware, no decoration beyond what the game needs. */
+
+.gm-stage {
+  position: relative;
+  width: 100%;
+  height: clamp(340px, 70vh, 700px);
+  overflow: hidden;
+  border-radius: 1.1rem;
+  border: 1px solid var(--line);
+  background: #0c1020;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gm-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.gm-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(8 10 22 / 0.6);
+}
+
+.gm-card {
+  width: min(26rem, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--fg);
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  box-shadow: 0 18px 50px -20px rgb(0 0 0 / 0.6);
+}
+
+.gm-key {
+  display: inline-block;
+  min-width: 1.6rem;
+  padding: 0.1rem 0.45rem;
+  text-align: center;
+  font: 600 0.78rem/1.4 var(--font-sans, system-ui, sans-serif);
+  color: var(--fg);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 0.4rem;
+}
+
+.gm-dot {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.4rem;
+  border-radius: 999px;
+  vertical-align: baseline;
+}
+
+/* on-screen buttons for touch screens (Player 1) */
+.gm-pad {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 0.75rem;
+  pointer-events: none;
+}
+
+.gm-pad-group {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-end;
+}
+
+.gm-tbtn {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 4.1rem;
+  height: 4.1rem;
+  font: 700 0.85rem/1 var(--font-display, system-ui, sans-serif);
+  color: #fff;
+  background: rgb(10 12 26 / 0.5);
+  border: 2px solid rgb(255 255 255 / 0.45);
+  border-radius: 999px;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.gm-tbtn:active {
+  background: rgb(255 255 255 / 0.35);
+}
+
+.gm-tbtn-boost {
+  width: 4.6rem;
+  height: 4.6rem;
+  background: rgb(255 180 60 / 0.55);
+}
+
+@media (max-width: 640px) {
+  .gm-stage { height: clamp(320px, 62vh, 560px); }
+}
+
+/* Focus mode: nothing here moves except the game itself */
+:root[data-focus="on"] .gm-tbtn { transition: none; }
+
+/* Full-screen play: the game covers the whole window (no sidebar, no header, no creatures in the way). */
+.gm-full {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  padding: 0.6rem 0.75rem 0.75rem;
+  background: var(--bg);
+}
+.gm-full .gm-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  border-radius: 0.8rem;
+}

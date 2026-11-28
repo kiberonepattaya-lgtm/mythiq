@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0B0A12" />
+    <meta name="description" content="MYTHIQ — Reality is stranger than you think. Discover mind-blowing facts, play Real or Fake, solve mysteries and test your knowledge." />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="MYTHIQ" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Fonts load without blocking the first paint (the page shows right away in fallback fonts, then swaps). -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&family=Silkscreen:wght@400;700&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&family=Silkscreen:wght@400;700&display=swap" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&family=Silkscreen:wght@400;700&display=swap" /></noscript>
+    <title>MYTHIQ — Reality is stranger than you think.</title>
+    <!-- Link previews (WhatsApp, Telegram, Discord, X...). -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="MYTHIQ" />
+    <meta property="og:title" content="MYTHIQ — Reality is stranger than you think." />
+    <meta property="og:description" content="Mind-blowing facts with sources, Real or Fake, mysteries, trivia and quizzes." />
+    <meta property="og:url" content="https://kiberonepattaya-lgtm.github.io/mythiq/" />
+    <meta property="og:image" content="https://kiberonepattaya-lgtm.github.io/mythiq/icon-512.png" />
+    <meta name="twitter:card" content="summary" />
+    <link rel="canonical" href="https://kiberonepattaya-lgtm.github.io/mythiq/" />
+    <script>
+      // Apply saved theme before first paint to avoid a flash.
+      try {
+        var p = JSON.parse(localStorage.getItem('mythiq:prefs') || '{}');
+        var d = document.documentElement;
+        if (p.mode === 'light') d.dataset.mode = 'light';
+        if (p.halloween) d.dataset.halloween = 'true';
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

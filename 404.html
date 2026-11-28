@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><title>MYTHIQ</title><meta name="robots" content="noindex">
+<script>
+  // On https://<user>.github.io/<repo>/anything -> back to /<repo>/ ; on a custom domain -> back to /
+  var seg = location.pathname.split('/')[1];
+  var base = location.hostname.endsWith('github.io') && seg ? '/' + seg + '/' : '/';
+  location.replace(base);
+</script></head><body style="background:#0B0A12;color:#fff;font-family:system-ui;text-align:center;padding:4rem">
+<p>Lost in the unknown… <a style="color:#55ddf5" href="./">back to MYTHIQ</a></p></body></html>

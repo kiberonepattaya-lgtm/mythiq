@@ -1,0 +1,64 @@
+/* Pro perks: flat, quiet styling. No glow, no gradients. */
+
+.pro-pill {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  border-radius: 999px; background: var(--orange); color: #1a0d02;
+  padding: 0.1rem 0.5rem; font-size: 10px; font-weight: 700; line-height: 1.4;
+  text-transform: none; letter-spacing: 0;
+}
+
+/* ---- avatars and frames ---- */
+.avatar {
+  --av-line: var(--line);
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  border-radius: 50%; line-height: 1; background: color-mix(in srgb, var(--fg) 6%, transparent);
+  border: 2px solid var(--av-line); box-sizing: border-box;
+}
+.avatar[data-frame="ring"] { --av-line: var(--accent); border-width: 3px; }
+.avatar[data-frame="double"] { border: 4px double var(--accent); }
+.avatar[data-frame="dashed"] { border: 2px dashed var(--accent2); }
+.avatar[data-frame="square"] { --av-line: var(--accent); border-radius: 18%; border-width: 3px; }
+.avatar[data-frame="notch"] { --av-line: var(--accent2); border-radius: 18% 50% 18% 50%; border-width: 3px; }
+.avatar[data-frame="gold"] { --av-line: #d9a93b; border-width: 3px; background: color-mix(in srgb, #d9a93b 14%, transparent); }
+
+.avatar-pick {
+  position: relative; display: flex; aspect-ratio: 1; align-items: center; justify-content: center;
+  border-radius: 0.9rem; border: 1px solid var(--line); font-size: 1.4rem; line-height: 1;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.avatar-pick:hover { border-color: color-mix(in srgb, var(--fg) 35%, transparent); }
+.avatar-pick.is-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.avatar-pick.is-locked > span { opacity: 0.55; }
+.avatar-pick__lock { position: absolute; right: 3px; bottom: 3px; color: var(--muted); }
+
+.frame-pick {
+  display: flex; flex-direction: column; align-items: center; gap: 0.3rem;
+  border-radius: 0.9rem; border: 1px solid transparent; padding: 0.4rem 0.5rem;
+  transition: border-color 0.15s;
+}
+.frame-pick:hover { border-color: var(--line); }
+.frame-pick.is-on { border-color: var(--accent); }
+.frame-pick.is-locked { opacity: 0.7; }
+
+/* ---- locked preview teaser ---- */
+.locked-preview { position: relative; overflow: hidden; border-radius: 1.5rem; }
+.locked-preview__body { filter: blur(5px) saturate(0.7); opacity: 0.55; user-select: none; pointer-events: none; }
+.locked-preview__cta {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0.25rem; padding: 1rem; text-align: center;
+}
+.locked-preview__cta > svg { color: var(--muted); }
+
+/* ---- Pro page ---- */
+.perk-grid { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+.perk-card { display: flex; gap: 0.75rem; align-items: flex-start; border-radius: 1.25rem; padding: 1rem; }
+.perk-card__icon {
+  display: flex; flex: none; align-items: center; justify-content: center;
+  width: 2.25rem; height: 2.25rem; border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent2);
+}
+.cmp-group td { padding-top: 1.1rem; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+
+/* Focus mode: nothing moves. */
+:root[data-focus="on"] .avatar-pick,
+:root[data-focus="on"] .frame-pick { transition: none; }

@@ -1,0 +1,95 @@
+/* Quests and leaderboards: flat, quiet. No glow, no gradients. */
+
+.q-stats { display: grid; gap: 0.75rem; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 1.5rem; }
+.q-stat {
+  display: flex; flex-direction: column; gap: 0.5rem; padding: 0.9rem 1rem;
+  border: 1px solid var(--line); border-radius: 1rem; background: color-mix(in srgb, var(--fg) 4%, var(--bg));
+}
+:root[data-mode="light"] .q-stat { background: var(--card); }
+.q-stat__n { font-family: var(--font-display); font-size: 1.6rem; font-weight: 700; line-height: 1; }
+@media (max-width: 480px) { .q-stats { grid-template-columns: 1fr; } }
+
+.q-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+.q-list { display: grid; gap: 0.6rem; }
+.q-note { font-size: 0.8rem; color: var(--muted); margin-top: 0.75rem; }
+.q-note.q-note { line-height: 1.5; }
+
+/* one quest */
+.q-row, .q-chest {
+  display: flex; align-items: center; gap: 0.9rem; padding: 0.85rem 1rem;
+  border: 1px solid var(--line); border-radius: 1rem; background: color-mix(in srgb, var(--fg) 3%, var(--bg));
+}
+:root[data-mode="light"] .q-row, :root[data-mode="light"] .q-chest { background: var(--card); }
+.q-row.is-done, .q-chest.is-ready { border-color: color-mix(in srgb, var(--good) 55%, var(--line)); }
+.q-row.is-claimed, .q-chest.is-opened { opacity: 0.7; }
+.q-chest { margin-top: 0.6rem; }
+.q-row__icon {
+  display: flex; flex: none; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem;
+  border-radius: 0.65rem; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent2);
+}
+.q-row.is-done .q-row__icon, .q-chest.is-ready .q-row__icon { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
+.q-row__title { font-family: var(--font-display); font-weight: 600; line-height: 1.3; }
+.q-row__hint { font-size: 0.78rem; color: var(--muted); margin-top: 0.1rem; }
+.q-row__meter { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.55rem; }
+.q-row__meter .q-bar { flex: 1; }
+.q-row__count { flex: none; font-size: 0.75rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.q-row__side { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 0.4rem; min-width: 6.5rem; text-align: right; }
+.q-row__reward { font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.q-row__state { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; font-weight: 600; color: var(--good); }
+@media (max-width: 560px) {
+  .q-row, .q-chest { flex-wrap: wrap; }
+  .q-row__side { flex-direction: row; align-items: center; justify-content: space-between; width: 100%; text-align: left; }
+}
+
+.q-bar { height: 0.375rem; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--fg) 12%, transparent); }
+.q-bar__fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.q-row.is-done .q-bar__fill, .q-mini__item.is-done .q-bar__fill { background: var(--good); }
+:root[data-focus="on"] .q-bar__fill { transition: none; }
+@media (prefers-reduced-motion: reduce) { .q-bar__fill { transition: none; } }
+
+/* compact card (Cabinet, Home) */
+.q-card { border: 1px solid var(--line); border-radius: 1.25rem; padding: 1.1rem 1.25rem; background: color-mix(in srgb, var(--fg) 4%, var(--bg)); }
+:root[data-mode="light"] .q-card { background: var(--card); }
+.q-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.7rem; }
+.q-card__meta { font-size: 0.8rem; color: var(--muted); }
+.q-card__foot { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.85rem; }
+.q-mini { display: grid; gap: 0.6rem; }
+.q-mini__item { display: flex; align-items: center; gap: 0.7rem; }
+.q-mini__icon {
+  display: flex; flex: none; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem;
+  border-radius: 0.5rem; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent2);
+}
+.q-mini__item.is-done .q-mini__icon { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
+.q-mini__title { display: block; margin-bottom: 0.3rem; font-size: 0.875rem; font-weight: 500; line-height: 1.25; }
+
+/* leaderboard */
+.q-chip {
+  display: inline-flex; align-items: center; padding: 0.4rem 0.8rem; font-size: 0.875rem; font-weight: 500; color: var(--muted);
+  border: 1px solid var(--line); border-radius: 0.6rem; transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+}
+.q-chip:hover { color: var(--fg); border-color: color-mix(in srgb, var(--fg) 30%, transparent); }
+.q-chip[aria-pressed="true"] { color: var(--fg); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+
+.q-board { display: grid; gap: 0.4rem; counter-reset: none; }
+.q-board__row {
+  display: flex; align-items: center; gap: 0.9rem; padding: 0.65rem 0.9rem;
+  border: 1px solid var(--line); border-radius: 0.8rem; background: color-mix(in srgb, var(--fg) 3%, var(--bg));
+}
+:root[data-mode="light"] .q-board__row { background: var(--card); }
+.q-board__row.is-me { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.q-board__place { flex: none; width: 2rem; text-align: center; font-family: var(--font-display); font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.q-board__place.is-top { color: var(--accent2); }
+.q-board__val { flex: none; font-family: var(--font-display); font-weight: 700; font-variant-numeric: tabular-nums; }
+.q-you {
+  margin-left: 0.5rem; padding: 0.1rem 0.45rem; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--on-accent); background: var(--accent); border-radius: 0.4rem; vertical-align: middle;
+}
+
+.q-invite {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; padding: 1rem 1.25rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); border-radius: 1rem; background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.q-invite__icon {
+  display: flex; flex: none; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem;
+  border-radius: 0.75rem; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent2);
+}
