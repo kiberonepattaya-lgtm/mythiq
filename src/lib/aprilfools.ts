@@ -138,6 +138,61 @@ export function roast(toast: ToastFn, wasCorrect: boolean) {
   lastAt = now
 }
 
+/* ------------------------------------ game results ------------------------------------ */
+
+const GAME_ROASTS = {
+  win: [
+    'You won! The other cars have filed a formal complaint.',
+    'First place! Suspiciously good. We are checking for cheats. (We are not.)',
+    'Winner! Your mum has been notified. She is not surprised.',
+    'You crossed the line first. The line was very impressed.',
+    'A win! Quick, act natural.',
+    'The trophy is yours. It is made of pure imagination.',
+    'Victory! The computer opponents will need a moment.',
+    'You won. Somewhere a pit crew is crying happy tears.',
+  ],
+  lose: [
+    'The computer cars waved at you as they passed.',
+    'You were not last. You were just very, very early to the back.',
+    'Everyone else finished. You finished eventually, spiritually.',
+    'The finish line left already. It had other plans.',
+    'Even the traffic cones overtook you.',
+    'Good news: you were consistent. Bad news: consistently behind.',
+    'A snail on the track says hi. It was ahead of you.',
+    'The AI drivers are sending you a sympathy card.',
+  ],
+  crash: [
+    'That wall came out of nowhere. It has been there the whole time.',
+    'Crash! The car says it needs a lie-down.',
+    'Bold new technique: steering into things.',
+    'The barrier is fine, thanks for asking.',
+    'Physics 1, you 0.',
+    'That was less of a turn and more of a suggestion to the wall.',
+    'The car is fine. The car is just disappointed.',
+    'Somewhere an insurance form just sighed.',
+  ],
+  dnf: [
+    'Did Not Finish. Did Not Try Very Hard, either.',
+    'The race ended. You were not invited to the ending.',
+    'DNF: Dramatically Not Finishing.',
+    'You left the race early. The race noticed.',
+    'The finish line waited for you. Then it went home.',
+    'Maybe next time bring the rest of the lap.',
+    'Officially recorded as: a very short race.',
+    'Retired after bravely finding the exit.',
+  ],
+} as const
+
+const lastGame: Record<string, number> = {}
+
+/** A funny line for the game result screen, or null when April Fools mode is off. Plain text only; never affects scoring. */
+export function gameRoast(kind: 'win' | 'lose' | 'crash' | 'dnf'): string | null {
+  if (!active) return null
+  const lines = GAME_ROASTS[kind]
+  lastGame[kind] = pickIndex(lines.length, lastGame[kind] ?? -1)
+  return lines[lastGame[kind]]
+}
+
 /* ------------------------------------ purchases ------------------------------------ */
 
 /* the wallet display can stay frozen for a few seconds after a purchase; the real balance never changes because of it */

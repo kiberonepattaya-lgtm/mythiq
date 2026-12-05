@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { CalendarDays, CircleDot, Flag, Flame, Gauge, Ghost, Keyboard, Medal, Mic, MicOff, MonitorCog, Pause, Plane, Play, PlaneLanding, RotateCcw, Share2, Smartphone, Timer, Trophy, Users, Volume2, VolumeX, X } from 'lucide-react'
+import { Award, CalendarDays, CalendarRange, CircleDot, Flag, Flame, Gauge, Ghost, Keyboard, Medal, Mic, MicOff, MonitorCog, Moon, Pause, Plane, Play, PlaneLanding, RotateCcw, Share2, Smartphone, Sun, Timer, Trophy, Users, Volume2, VolumeX, X } from 'lucide-react'
 import { Button, Chip, Eyebrow, Page } from '../components/ui'
 import { useRoute } from '../lib/router'
 import { usePrefs } from '../state/prefs'
@@ -20,20 +20,23 @@ import { useAuth } from '../state/auth'
 import { seededFor, todayKey, dayDiff } from '../lib/random'
 import { shareText } from '../lib/share'
 import { ghostMs } from '../game/ghost'
+import { playJingle } from '../game/hum'
+import { gameRoast } from '../lib/aprilfools'
 import { matchCommand, type VoiceCommand } from '../lib/voice'
 
 /* ------------------------------------ settings & saved data ------------------------------------ */
 
 type Vehicle = 'f1' | 'plane'
 type Mode = 'race' | 'free' | 'landing'
-interface Setup { vehicle: Vehicle; mode: Mode; f1Laps: number; compound: Compound; opponents: number; quality: QualityPref }
+type TimeOfDay = 'day' | 'night'
+interface Setup { vehicle: Vehicle; mode: Mode; f1Laps: number; compound: Compound; opponents: number; quality: QualityPref; time: TimeOfDay }
 interface Saved { best: Record<string, number>; xpDay: string; muted: boolean; setup: Setup }
 
 const STORE = 'mythiq:game:v1'
 const F1_LAPS = [3, 5, 10]
 const OPPONENTS = [0, 3, 5, 7]
 const QUALITIES: QualityPref[] = ['auto', 'low', 'medium', 'high']
-const DEFAULT_SETUP: Setup = { vehicle: 'f1', mode: 'race', f1Laps: 5, compound: 'medium', opponents: 5, quality: 'auto' }
+const DEFAULT_SETUP: Setup = { vehicle: 'f1', mode: 'race', f1Laps: 5, compound: 'medium', opponents: 5, quality: 'auto', time: 'day' }
 const DEFAULT_SAVED: Saved = { best: {}, xpDay: '', muted: false, setup: DEFAULT_SETUP }
 const XP_REWARD = 10
 const BEST_LAP = 'f1lap'
@@ -57,6 +60,7 @@ function cleanSetup(s: Partial<Setup> & { kinds?: unknown; compounds?: unknown }
     compound: asCompound(s?.compound ?? legacyComp),
     opponents: OPPONENTS.includes(opp) ? opp : 5,
     quality: QUALITIES.includes(s?.quality as QualityPref) ? (s?.quality as QualityPref) : 'auto',
+    time: s?.time === 'night' ? 'night' : 'day',
   }
 }
 
@@ -75,11 +79,13 @@ function fromQuery(q: URLSearchParams, base: Setup): Setup {
   const mode = q.get('mode')
   const vehicle = asVehicle(q.get('v1') ?? q.get('vehicle'), base.vehicle)
   const laps = Number(q.get('laps'))
+  const tod = q.get('time')
   return cleanSetup({
     ...base,
     vehicle,
     mode: mode === 'free' || mode === 'race' || mode === 'landing' ? mode : base.mode,
     f1Laps: F1_LAPS.includes(laps) ? laps : base.f1Laps,
+    time: tod === 'night' || tod === 'day' ? tod : base.time,
   })
 }
 
@@ -102,8 +108,8 @@ function dailyOf(day = todayKey()): Daily {
   const planeMode: Mode = r() < 0.5 ? 'race' : 'landing'
   const seed = 0.05 + r() * 0.9
   const setup: Setup = plane
-    ? { vehicle: 'plane', mode: planeMode, f1Laps: 5, compound: 'medium', opponents: 5, quality: 'auto' }
-    : { vehicle: 'f1', mode: 'race', f1Laps: 3, compound: comp, opponents: opp, quality: 'auto' }
+    ? { vehicle: 'plane', mode: planeMode, f1Laps: 5, compound: 'medium', opponents: 5, quality: 'auto', time: 'day' }
+    : { vehicle: 'f1', mode: 'race', f1Laps: 3, compound: comp, opponents: opp, quality: 'auto', time: 'day' }
   const label = plane ? (planeMode === 'race' ? 'Ring race' : 'Landing challenge') : `3-lap Grand Prix on ${COMPOUND[comp].label.toLowerCase()} tyres vs ${opp} rivals`
   return { day, setup, seed, label }
 }
@@ -117,6 +123,63 @@ function liveStreak(d: DailySaved): number {
   if (!d.last) return 0
   const gap = dayDiff(d.last, todayKey())
   return gap <= 1 ? d.streak : 0
+}
+
+/* ------------------------------------ weekly tournament ------------------------------------ */
+
+const WEEKLY_STORE = 'mythiq:game:weekly:v1'
+const WEEKLY_SIZE = 5
+interface WeeklyEntry { name: string; ms: number; date: string }
+interface WeeklySaved { week: string; entries: WeeklyEntry[] }
+interface Weekly { week: string; setup: Setup; seed: number; label: string; night: boolean }
+
+/** ISO 8601 week of a date, as "2026-W49" (weeks start on Monday) */
+function isoWeekKey(d = new Date()): string {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
+  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7))
+  const y = t.getUTCFullYear()
+  const w = Math.ceil(((t.getTime() - Date.UTC(y, 0, 1)) / 86400000 + 1) / 7)
+  return `${y}-W${String(w).padStart(2, '0')}`
+}
+
+/** the same weekly race for everyone in a given ISO week: a 5-lap Grand Prix against 7 rivals, or a ring race, sometimes at night */
+function weeklyOf(week = isoWeekKey()): Weekly {
+  const r = seededFor(week, 'weekly-cup')
+  const plane = r() < 0.4
+  const comp = (['soft', 'medium', 'hard'] as Compound[])[Math.floor(r() * 3)]
+  const night = r() < 0.35
+  const seed = 0.05 + r() * 0.9
+  const time: TimeOfDay = night ? 'night' : 'day'
+  const setup: Setup = plane
+    ? { vehicle: 'plane', mode: 'race', f1Laps: 5, compound: 'medium', opponents: 5, quality: 'auto', time }
+    : { vehicle: 'f1', mode: 'race', f1Laps: 5, compound: comp, opponents: 7, quality: 'auto', time }
+  const label = plane ? `Ring race${night ? ' at night' : ''}` : `5-lap Grand Prix${night ? ' at night' : ''} on ${COMPOUND[comp].label.toLowerCase()} tyres vs 7 rivals`
+  return { week, setup, seed, label, night }
+}
+
+/** this week's board; a board from an earlier week counts as empty (and is replaced on the next result) */
+function readWeekly(week = isoWeekKey()): WeeklySaved {
+  const w = load<WeeklySaved>(WEEKLY_STORE, { week, entries: [] })
+  if (!w || w.week !== week || !Array.isArray(w.entries)) return { week, entries: [] }
+  const entries = w.entries
+    .filter((e) => e && typeof e.name === 'string' && Number(e.ms) > 0)
+    .map((e) => ({ name: e.name.slice(0, 24), ms: Math.round(Number(e.ms)), date: typeof e.date === 'string' ? e.date : '' }))
+    .sort((a, b) => a.ms - b.ms)
+    .slice(0, WEEKLY_SIZE)
+  return { week, entries }
+}
+
+const BADGES: (MedalKind | null)[] = [null, 'gold', 'silver', 'bronze']
+/** adds a time to this week's board; returns the place (1 = best, 0 = not in the top 5) and the weekly badge for the top 3 */
+function addWeekly(name: string, ms: number): { rank: number; badge: MedalKind | null; line: string } {
+  const w = readWeekly()
+  const mine: WeeklyEntry = { name, ms, date: todayKey() }
+  const all = [...w.entries, mine].sort((a, b) => a.ms - b.ms)
+  const entries = all.slice(0, WEEKLY_SIZE)
+  save(WEEKLY_STORE, { week: w.week, entries })
+  const rank = entries.indexOf(mine) + 1
+  const line = rank > 0 ? `Weekly tournament: ${ordinal(rank)} on this week's board.` : `Weekly tournament: not in the top ${WEEKLY_SIZE} yet. Beat ${fmtTime(entries[entries.length - 1].ms / 1000)} to get on the board.`
+  return { rank, badge: rank >= 1 && rank <= 3 ? BADGES[rank] : null, line }
 }
 
 type MedalKind = 'gold' | 'silver' | 'bronze'
@@ -142,6 +205,7 @@ export default function Game() {
   const [playing, setPlaying] = useState(false)
   const [run, setRun] = useState(0)
   const [daily, setDaily] = useState<Daily | null>(null)
+  const [weekly, setWeekly] = useState<Weekly | null>(null)
   const first = useRef(true)
   const challenge = useMemo(() => readChallenge(query), [qs]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -152,6 +216,8 @@ export default function Game() {
   }, [qs]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = () => {
+    setDaily(null)
+    setWeekly(null)
     save(STORE, { ...readSaved(), setup })
     setRun((r) => r + 1)
     setPlaying(true)
@@ -161,22 +227,33 @@ export default function Game() {
     const s = cleanSetup({ ...d.setup, quality: setup.quality })
     setSetup(s)
     setDaily(d)
+    setWeekly(null)
     save(STORE, { ...readSaved(), setup: s })
     setRun((r) => r + 1)
     setPlaying(true)
   }
-  const changeSetup = (s: Setup) => { setSetup(s); setDaily(null) }
+  const startWeekly = () => {
+    const w = weeklyOf()
+    const s = cleanSetup({ ...w.setup, quality: setup.quality })
+    setSetup(s)
+    setWeekly(w)
+    setDaily(null)
+    save(STORE, { ...readSaved(), setup: s })
+    setRun((r) => r + 1)
+    setPlaying(true)
+  }
+  const changeSetup = (s: Setup) => { setSetup(s); setDaily(null); setWeekly(null) }
   const switchTo = (vehicle: Vehicle) => {
     const s = cleanSetup({ ...setup, vehicle, mode: vehicle === 'f1' && setup.mode === 'landing' ? 'race' : setup.mode })
-    setSetup(s); setDaily(null)
+    setSetup(s); setDaily(null); setWeekly(null)
     save(STORE, { ...readSaved(), setup: s })
     setRun((r) => r + 1)
   }
   const updateSetup = useCallback((s: Setup) => { setSetup(s); save(STORE, { ...readSaved(), setup: s }) }, [])
 
   let body: ReactNode
-  if (!playing) body = <Lobby setup={setup} setSetup={changeSetup} onStart={start} onDaily={startDaily} challenge={challenge} />
-  else body = <Session key={run} setup={setup} daily={daily} challenge={challenge} onSetup={updateSetup} onExit={() => setPlaying(false)} onAgain={() => setRun((r) => r + 1)} onSwitch={switchTo} />
+  if (!playing) body = <Lobby setup={setup} setSetup={changeSetup} onStart={start} onDaily={startDaily} onWeekly={startWeekly} challenge={challenge} />
+  else body = <Session key={run} setup={setup} daily={daily} weekly={weekly} challenge={challenge} onSetup={updateSetup} onExit={() => setPlaying(false)} onAgain={() => setRun((r) => r + 1)} onSwitch={switchTo} />
   return <Page>{body}</Page>
 }
 
@@ -217,6 +294,9 @@ function KeyHelp({ vehicle }: { vehicle: Vehicle }) {
 const VOICE_LOBBY: VoiceCommand[] = [
   { id: 'start', phrases: ['start', 'play', 'go', 'start game', 'lets go', 'begin', 'start race', 'start flying', 'start the game'] },
   { id: 'daily', phrases: ['daily', 'daily challenge', 'todays challenge', 'play daily', 'challenge'] },
+  { id: 'weekly', phrases: ['weekly', 'weekly tournament', 'tournament', 'play weekly', 'weekly challenge'] },
+  { id: 'night', phrases: ['night', 'night mode', 'night time', 'night race'] },
+  { id: 'day', phrases: ['day mode', 'daytime', 'day time', 'daylight'] },
   { id: 'f1', phrases: ['formula one', 'formula 1', 'f1', 'f one', 'race car', 'car'] },
   { id: 'plane', phrases: ['plane', 'airplane', 'aeroplane', 'aircraft', 'fly', 'light aircraft'] },
   { id: 'race', phrases: ['race', 'grand prix', 'ring race', 'rings'] },
@@ -227,12 +307,14 @@ const VOICE_LOBBY: VoiceCommand[] = [
   { id: 'hard', phrases: ['hard', 'hards', 'hard tyres', 'hard tires'] },
 ]
 
-function Lobby({ setup, setSetup, onStart, onDaily, challenge }: { setup: Setup; setSetup: (s: Setup) => void; onStart: () => void; onDaily: () => void; challenge: Challenge | null }) {
+function Lobby({ setup, setSetup, onStart, onDaily, onWeekly, challenge }: { setup: Setup; setSetup: (s: Setup) => void; onStart: () => void; onDaily: () => void; onWeekly: () => void; challenge: Challenge | null }) {
   const best = useMemo(() => readSaved().best, [])
   const daily = useMemo(() => dailyOf(), [])
   const dsaved = useMemo(readDaily, [])
   const streak = liveStreak(dsaved)
   const doneToday = dsaved.last === daily.day
+  const weekly = useMemo(() => weeklyOf(), [])
+  const board = useMemo(() => readWeekly(weekly.week).entries, [weekly.week])
   const hasGhost = useMemo(() => ghostMs(setup.vehicle === 'f1' ? 'f1lap' : 'plane:ring') !== null, [setup.vehicle])
   const [heard, setHeard] = useState('')
   const onLobbyHeard = (text: string, alts: string[]) => {
@@ -243,6 +325,8 @@ function Lobby({ setup, setSetup, onStart, onDaily, challenge }: { setup: Setup;
     const id = m.id
     if (id === 'start') onStart()
     else if (id === 'daily') onDaily()
+    else if (id === 'weekly') onWeekly()
+    else if (id === 'night' || id === 'day') set({ time: id })
     else if (id === 'f1') set({ vehicle: 'f1', mode: setup.mode === 'landing' ? 'race' : setup.mode })
     else if (id === 'plane') set({ vehicle: 'plane' })
     else if (id === 'race' || id === 'free') set({ mode: id })
@@ -280,11 +364,37 @@ function Lobby({ setup, setSetup, onStart, onDaily, challenge }: { setup: Setup;
       )}
       <section className="surface mb-4 flex flex-wrap items-center gap-4 rounded-2xl p-4" aria-label="Daily challenge">
         <CalendarDays size={26} className="shrink-0 text-accent2" aria-hidden />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[min(100%,15rem)] flex-1">
           <h2 className="font-display text-base font-bold">Daily challenge <span className="font-normal text-muted">· same for everyone today</span></h2>
           <p className="text-sm text-muted">{daily.label}. {doneToday ? 'Done today, come back tomorrow for a new one.' : `Finish it for +${DAILY_XP} XP.`} <span className="inline-flex items-center gap-1 text-fg"><Flame size={13} className="text-orange" aria-hidden /> {streak} day streak</span></p>
         </div>
         <Button variant={doneToday ? 'outline' : 'primary'} onClick={onDaily} icon={<Play size={16} />}>{doneToday ? 'Play again' : 'Play today’s challenge'}</Button>
+      </section>
+
+      <section className="surface mb-4 rounded-2xl p-4" aria-label="Weekly tournament">
+        <div className="flex flex-wrap items-center gap-4">
+          <CalendarRange size={26} className="shrink-0 text-accent2" aria-hidden />
+          <div className="min-w-[min(100%,15rem)] flex-1">
+            <h2 className="font-display text-base font-bold">Weekly tournament <span className="font-normal text-muted">· {weekly.week.replace('-W', ' week ')}, new race every Monday</span></h2>
+            <p className="text-sm text-muted">{weekly.label}. The fastest three times of the week win a gold, silver or bronze badge.</p>
+          </div>
+          <Button variant="outline" onClick={onWeekly} icon={<Play size={16} />}>Play the weekly race</Button>
+        </div>
+        {board.length === 0
+          ? <p className="mt-3 text-sm text-muted">No times yet this week. Be the first on the board!</p>
+          : (
+            <ol className="mt-3 grid gap-1.5 text-sm sm:grid-cols-2" aria-label="This week's best times">
+              {board.map((e, i) => (
+                <li key={`${e.name}-${e.ms}-${i}`} className="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5">
+                  {i < 3 ? <Award size={15} style={{ color: MEDAL_COLOR[BADGES[i + 1] ?? 'bronze'] }} aria-hidden /> : <span className="w-[15px] text-center text-xs text-muted" aria-hidden>{i + 1}</span>}
+                  <span className="sr-only">{ordinal(i + 1)}:</span>
+                  <b className="min-w-0 flex-1 truncate">{e.name}</b>
+                  <span className="tabular-nums">{fmtTime(e.ms / 1000)}</span>
+                  <span className="text-xs text-muted">{e.date.slice(5)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
@@ -320,6 +430,10 @@ function Lobby({ setup, setSetup, onStart, onDaily, challenge }: { setup: Setup;
               ))}
             </Group>
           )}
+          <Group label="Time of day">
+            <Chip active={setup.time === 'day'} onClick={() => set({ time: 'day' })}><Sun size={15} /> Day</Chip>
+            <Chip active={setup.time === 'night'} onClick={() => set({ time: 'night' })}><Moon size={15} /> Night</Chip>
+          </Group>
           <Group label="Graphics quality">
             {QUALITIES.map((qv) => (
               <Chip key={qv} active={setup.quality === qv} onClick={() => set({ quality: qv })}><MonitorCog size={15} /> {qv === 'auto' ? 'Auto' : qv[0].toUpperCase() + qv.slice(1)}</Chip>
@@ -420,7 +534,9 @@ const VOICE_LABEL: Record<string, string> = {
 
 /* ------------------------------------ playing ------------------------------------ */
 
-interface Result { title: string; big: string; lines: string[]; xp: number; fail: boolean; medal?: MedalKind | null; share?: { ms: number; hash: string } }
+interface Result { title: string; big: string; lines: string[]; xp: number; fail: boolean; medal?: MedalKind | null; share?: { ms: number; hash: string }; badge?: MedalKind | null; roast?: string | null }
+
+const roastFor = (kind: 'win' | 'lose' | 'crash' | 'dnf'): string | null => { try { return gameRoast(kind) } catch { return null } }
 
 const HANDLED = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyZ', 'KeyX', 'KeyG', 'KeyT', 'KeyY', 'KeyB', 'KeyC',
@@ -461,7 +577,7 @@ function challengeLine(ch: Challenge | null, ms: number): string | null {
   return ms < ch.beat ? `You beat ${ch.by}'s time by ${diff.toFixed(1)} s!` : `${ch.by} was ${diff.toFixed(1)} s faster. Try again!`
 }
 
-function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }: { setup: Setup; daily: Daily | null; challenge: Challenge | null; onSetup: (s: Setup) => void; onExit: () => void; onAgain: () => void; onSwitch: (v: Vehicle) => void }) {
+function Session({ setup, daily, weekly, challenge, onSetup, onExit, onAgain, onSwitch }: { setup: Setup; daily: Daily | null; weekly: Weekly | null; challenge: Challenge | null; onSetup: (s: Setup) => void; onExit: () => void; onAgain: () => void; onSwitch: (v: Vehicle) => void }) {
   const { user } = useAuth()
   const { prefs } = usePrefs()
   const calm = useCalm()
@@ -482,6 +598,7 @@ function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }
   const [tilt, setTilt] = useState(false)
   const captionT = useRef(0)
   const userName = user?.username ?? 'A friend'
+  const boardName = user?.username ?? 'You'
   const helpRef = useRef(false)
   const touch = useRef<TouchState>(makeTouch())
   const voiceLine = useRef<{ text: string; until: number }>({ text: '', until: 0 })
@@ -635,6 +752,10 @@ function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }
       voiceLine: () => (performance.now() < voiceLine.current.until ? voiceLine.current.text : ''),
     }
 
+    const evSeed = daily?.seed ?? weekly?.seed
+    // the victory jingle on the results screen (silent when the sound is off, muted or in Focus mode)
+    const cheer = () => { playJingle(host.soundLevel()) }
+
     const reward = (): number => {
       const saved = readSaved()
       let xp = 0
@@ -665,6 +786,8 @@ function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }
         const lines = [...r.lines]
         let medal: MedalKind | null = null
         let shareInfo: Result['share']
+        let badge: MedalKind | null = null
+        if (r.crashes > 0) lines.push(`Crashes on the way: ${r.crashes}.`)
         if (r.kind === 'race') {
           const ms = Math.round(r.time * 1000)
           const prev = saved.best[PLANE_RACE]
@@ -675,7 +798,8 @@ function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }
           if (r.ghostSaved) lines.push('Your best run is saved as a ghost: you will race it next time.')
           const cl = challengeLine(challenge, ms)
           if (cl) lines.push(cl)
-          shareInfo = { ms, hash: `/game?v1=plane&mode=race&beat=${ms}&by=${encodeURIComponent(userName)}` }
+          if (weekly) { const w = addWeekly(boardName, ms); lines.push(w.line); badge = w.badge }
+          shareInfo = { ms, hash: `/game?v1=plane&mode=race${setup.time === 'night' ? '&time=night' : ''}&beat=${ms}&by=${encodeURIComponent(userName)}` }
           emitQuest({ type: 'race-finish', ms, laps: 1, players: 1 })
         } else {
           const prev = saved.best[PLANE_LANDING]
@@ -686,11 +810,12 @@ function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }
         save(STORE, saved)
         const xp = reward() + dailyBonus(lines)
         if (!live.current.prefs.focus && r.score >= 65) celebrate({ kind: 'finish' })
-        audio.sfx('win')
-        setResult({ title: r.kind === 'race' ? 'Ring race complete!' : 'Landed!', big: r.kind === 'race' ? fmtTime(r.time) : `${r.score} / 100`, lines, xp, fail: false, medal, share: shareInfo })
+        cheer()
+        const roast = roastFor(r.crashes > 0 ? 'crash' : r.kind === 'race' || r.score >= 65 ? 'win' : 'lose')
+        setResult({ title: r.kind === 'race' ? 'Ring race complete!' : 'Landed!', big: r.kind === 'race' ? fmtTime(r.time) : `${r.score} / 100`, lines, xp, fail: false, medal, share: shareInfo, badge, roast })
       },
-    }, daily?.seed)
-    const makeMode = makeF1Mode(host, { mode: setup.mode === 'free' ? 'free' : 'race', laps: setup.f1Laps, compound: setup.compound, opponents: setup.opponents, seed: daily ? Math.floor(daily.seed * 65535) + 1 : undefined }, {
+    }, evSeed, setup.time === 'night')
+    const makeMode = makeF1Mode(host, { mode: setup.mode === 'free' ? 'free' : 'race', laps: setup.f1Laps, compound: setup.compound, opponents: setup.opponents, seed: evSeed !== undefined ? Math.floor(evSeed * 65535) + 1 : undefined, night: setup.time === 'night' }, {
       lap: (lapSec, ghostSaved) => {
         audio.sfx('coin')
         const ms = Math.round(lapSec * 1000)
@@ -705,7 +830,7 @@ function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }
         clearKeys()
         if (r.position < 0) {
           audio.sfx('wrong')
-          setResult({ title: 'Retired', big: 'DNF', lines: ['Out of fuel before the flag. Watch the fuel gauge and box (B) in time.'], xp: 0, fail: true })
+          setResult({ title: 'Retired', big: 'DNF', lines: ['Out of fuel before the flag. Watch the fuel gauge and box (B) in time.'], xp: 0, fail: true, roast: roastFor('dnf') })
           return
         }
         const ms = Math.round(r.time * 1000)
@@ -717,11 +842,13 @@ function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }
         const extra: string[] = []
         const cl = challengeLine(challenge, ms)
         if (cl) extra.push(cl)
+        let badge: MedalKind | null = null
+        if (weekly) { const w = addWeekly(boardName, ms); extra.push(w.line); badge = w.badge }
         const xp = reward() + dailyBonus(extra)
         const medal: MedalKind = r.cars > 1 ? (r.position === 1 ? 'gold' : r.position <= 3 ? 'silver' : 'bronze') : timedMedal(isBest, ms, prev)
         emitQuest({ type: 'race-finish', ms, laps: setup.f1Laps, players: 1 })
         if (!live.current.prefs.focus && r.position <= 3) celebrate({ kind: 'finish' })
-        audio.sfx('win')
+        cheer()
         setResult({
           title: r.position === 1 ? 'You won the Grand Prix!' : r.cars > 1 ? `You finished ${ordinal(r.position)} of ${r.cars}` : 'Race complete!',
           big: fmtTime(r.time),
@@ -733,7 +860,9 @@ function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }
           xp,
           fail: false,
           medal,
-          share: { ms, hash: `/game?v1=f1&mode=race&laps=${setup.f1Laps}&beat=${ms}&by=${encodeURIComponent(userName)}` },
+          badge,
+          roast: roastFor(r.position <= 3 ? 'win' : 'lose'),
+          share: { ms, hash: `/game?v1=f1&mode=race&laps=${setup.f1Laps}${setup.time === 'night' ? '&time=night' : ''}&beat=${ms}&by=${encodeURIComponent(userName)}` },
         })
       },
     })
@@ -752,7 +881,7 @@ function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const modeLabel = f1 ? (setup.mode === 'race' ? `Grand Prix · ${setup.f1Laps} laps · ${setup.opponents + 1} cars` : 'F1 practice') : setup.mode === 'race' ? 'Ring race' : setup.mode === 'landing' ? 'Landing challenge' : 'Free flight'
+  const modeLabel = (f1 ? (setup.mode === 'race' ? `Grand Prix · ${setup.f1Laps} laps · ${setup.opponents + 1} cars` : 'F1 practice') : setup.mode === 'race' ? 'Ring race' : setup.mode === 'landing' ? 'Landing challenge' : 'Free flight') + (setup.time === 'night' ? ' · night' : '')
   const soundOff = !prefs.sfx || prefs.focus
 
   return createPortal(
@@ -784,6 +913,7 @@ function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }
           <div className="gm-caption" aria-hidden="true">{voice.interim ? `“${voice.interim}”` : caption}</div>
         )}
         {daily && !result && <div className="gm-badge" aria-hidden="true"><CalendarDays size={13} /> Daily challenge</div>}
+        {weekly && !result && <div className="gm-badge" aria-hidden="true"><CalendarRange size={13} /> Weekly tournament</div>}
 
         {failed && (
           <div className="gm-overlay" role="alert">
@@ -882,7 +1012,14 @@ function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }
                 : <Trophy size={34} className="mx-auto mb-2 text-orange" aria-hidden />)}
               <h2 className="font-display text-2xl font-bold">{result.title}</h2>
               <p className="mt-1 font-display text-4xl font-bold">{result.big}</p>
+              {result.badge && (
+                <div className="gm-medal mt-2" role="img" aria-label={`Weekly tournament ${result.badge} badge`}>
+                  <Award size={30} style={{ color: MEDAL_COLOR[result.badge] }} aria-hidden />
+                  <span className="text-sm" style={{ color: MEDAL_COLOR[result.badge] }}>Weekly {result.badge} badge</span>
+                </div>
+              )}
               {result.lines.map((l) => <p key={l} className="mt-1 text-sm text-muted">{l}</p>)}
+              {result.roast && <p className="mt-2 text-sm font-semibold text-orange" role="note">{result.roast}</p>}
               {!result.fail && <p className="mt-3 flex items-center justify-center gap-1.5 text-sm"><Timer size={14} aria-hidden className="text-accent2" /> {result.xp ? `+${result.xp} XP (once per day)` : `XP for racing is once per day; you already got today's ${XP_REWARD}.`}</p>}
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 <Button onClick={onAgain} icon={<RotateCcw size={16} />} autoFocus>Go again</Button>

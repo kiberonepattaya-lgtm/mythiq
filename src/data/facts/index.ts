@@ -2,10 +2,12 @@ import type { Fact } from '../types'
 import { SPACE, SCIENCE, ANIMALS, PSYCHOLOGY } from './a'
 import { HISTORY, ANCIENT, GEOGRAPHY } from './b'
 import { TECHNOLOGY, OCEAN, MYSTERIES, WEIRD, SPOOKY } from './c'
+import { D_FACTS } from './d'
 
 export const FACTS: Fact[] = [
   ...SPACE, ...SCIENCE, ...ANIMALS, ...PSYCHOLOGY, ...HISTORY, ...ANCIENT,
   ...GEOGRAPHY, ...TECHNOLOGY, ...OCEAN, ...MYSTERIES, ...WEIRD, ...SPOOKY,
+  ...D_FACTS,
 ]
 
 export const FACT_BY_ID: Record<string, Fact> = Object.fromEntries(FACTS.map((x) => [x.id, x]))

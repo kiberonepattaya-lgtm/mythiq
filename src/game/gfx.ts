@@ -253,6 +253,60 @@ export function makeSky(radius: number, top: string, horizon: string, sunDir: TH
   return { mesh, sunDir: sunDir.clone().normalize(), horizon: horC, top: topC }
 }
 
+/** Night sky: a few hundred stars on the upper half of the sky dome, drawn at the far plane like the sky itself. */
+export function makeStars(count: number, seed = 5): THREE.Points {
+  const rand = rng(seed)
+  const pos = new Float32Array(count * 3)
+  const size = new Float32Array(count)
+  for (let i = 0; i < count; i++) {
+    const a = rand() * Math.PI * 2
+    const y = 0.04 + rand() * 0.96
+    const r = Math.sqrt(1 - y * y)
+    pos[i * 3] = Math.cos(a) * r * 1000
+    pos[i * 3 + 1] = y * 1000
+    pos[i * 3 + 2] = Math.sin(a) * r * 1000
+    size[i] = 1.2 + rand() * rand() * 2.2
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  g.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
+  const m = new THREE.ShaderMaterial({
+    vertexShader: `attribute float aSize; void main(){ gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww; gl_PointSize = aSize; }`,
+    fragmentShader: `void main(){ vec2 c = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.1, length(c)); gl_FragColor = vec4(0.85, 0.9, 1.0, a * 0.85); }`,
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    fog: false,
+  })
+  const pts = new THREE.Points(g, m)
+  pts.renderOrder = -99
+  pts.frustumCulled = false
+  return pts
+}
+
+/** The soft pool of light a headlight throws on the road: a flat additive quad, no real light needed. */
+export function makeBeamTexture(): THREE.CanvasTexture {
+  const W = 128
+  const H = 64
+  const [c, x] = canvas2d(W, H)
+  const img = x.createImageData(W, H)
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const t = i / (W - 1) // 0 at the car, 1 far ahead
+    const v = Math.abs(j / (H - 1) - 0.5) * 2 // 0 centre .. 1 edge
+    const half = 0.28 + 0.72 * t
+    const edge = Math.max(0, 1 - v / half)
+    const fall = Math.pow(1 - t, 1.5) * Math.min(1, t * 9 + 0.15)
+    const a = Math.pow(edge, 1.3) * fall
+    const k = (j * W + i) * 4
+    img.data[k] = 255; img.data[k + 1] = 244; img.data[k + 2] = 214
+    img.data[k + 3] = Math.round(255 * Math.min(1, a))
+  }
+  x.putImageData(img, 0, 0)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
 /* ------------------------------------ billboards (smoke, spray, clouds) ------------------------------------ */
 
 const BB_VERT = `
@@ -280,6 +334,7 @@ const BB_VERT = `
   }`
 const BB_FRAG = `
   uniform sampler2D map;
+  uniform float dim;
   varying vec2 vUv;
   varying float vA;
   varying vec3 vC;
@@ -288,7 +343,7 @@ const BB_FRAG = `
   void main() {
     #include <logdepthbuf_fragment>
     vec4 t = texture2D(map, vUv);
-    gl_FragColor = vec4(vC, t.a * vA);
+    gl_FragColor = vec4(vC * dim, t.a * vA);
     if (gl_FragColor.a < 0.004) discard;
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -331,7 +386,7 @@ export class Billboards {
     geo.instanceCount = 0
     this.geo = geo
     const mat = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: map } }]),
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: map }, dim: { value: 1 } }]),
       vertexShader: BB_VERT,
       fragmentShader: BB_FRAG,
       transparent: true,
@@ -343,6 +398,9 @@ export class Billboards {
     this.mesh = new THREE.Mesh(geo, mat)
     this.mesh.frustumCulled = false
   }
+
+  /** brightness multiplier (1 = as written; below 1 at night) */
+  setDim(v: number) { (this.mesh.material as THREE.ShaderMaterial).uniforms.dim.value = v }
 
   set count(n: number) { this.geo.instanceCount = Math.max(0, Math.min(this.max, n)) }
   get count() { return this.geo.instanceCount }

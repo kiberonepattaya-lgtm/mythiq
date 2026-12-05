@@ -13,7 +13,7 @@ import type { F1Session, RaceCar } from './f1race'
 import { WHEEL_R, buildCar, poseCar, type CarModel } from './car3d'
 import { ghostify } from './ghost'
 import {
-  Particles, blobTexture, boxAt, canvas2d, closeLayer, makeSky, merge, noiseTexture, paint, puffTexture, renderTwoPass,
+  Particles, blobTexture, boxAt, canvas2d, closeLayer, makeBeamTexture, makeSky, makeStars, merge, noiseTexture, paint, puffTexture, renderTwoPass,
   rng, textTexture, texture, type Quality,
 } from './gfx'
 
@@ -242,21 +242,30 @@ export interface F1View {
   dispose(): void
 }
 
-export function createF1View(s: F1Session, q0: Quality): F1View {
+export function createF1View(s: F1Session, q0: Quality, night = false): F1View {
   const C = s.circuit
   let q = q0
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.3, q.far)
   const sunDir = new THREE.Vector3(0.45, 0.82, 0.32).normalize()
-  const sky = makeSky(9000, '#2f6fc9', '#d3e4f2', sunDir)
+  const sky = night ? makeSky(9000, '#030818', '#15204a', sunDir) : makeSky(9000, '#2f6fc9', '#d3e4f2', sunDir)
   scene.add(sky.mesh)
-  scene.fog = new THREE.Fog(sky.horizon.getHex(), q.far * 0.3, q.far)
+  if (night) {
+    // no sun disc, a dark horizon and a scatter of stars
+    const u = (sky.mesh.material as THREE.ShaderMaterial).uniforms
+    u.sunDir.value.set(0, -1, 0)
+    u.ground.value.set('#0b1126')
+    sky.mesh.add(makeStars(q.detail === 0 ? 160 : 380))
+  }
+  // at night the view is shorter: the dark swallows the far end of the circuit
+  const fogK = night ? 0.65 : 1
+  scene.fog = new THREE.Fog(sky.horizon.getHex(), q.far * 0.3 * fogK, q.far * fogK)
 
-  // lights
-  const hemi = new THREE.HemisphereLight('#cfe2ff', '#56663f', 1.35)
+  // lights (a dim bluish "moon" at night; the cars bring their own headlight pools)
+  const hemi = night ? new THREE.HemisphereLight('#6f86c8', '#222c46', 0.7) : new THREE.HemisphereLight('#cfe2ff', '#56663f', 1.35)
   hemi.layers.enableAll()
   scene.add(hemi)
-  const sun = new THREE.DirectionalLight('#fff1dc', 2.6)
+  const sun = night ? new THREE.DirectionalLight('#9db4ff', 0.55) : new THREE.DirectionalLight('#fff1dc', 2.6)
   sun.layers.enableAll()
   sun.shadow.camera.layers.enableAll()
   const sc = sun.shadow.camera as THREE.OrthographicCamera
@@ -758,6 +767,22 @@ export function createF1View(s: F1Session, q0: Quality): F1View {
 
   const smoke = new Particles(900, tex(puffTexture()))
   smoke.limit = q.particles
+  if (night) smoke.bb.setDim(0.3)
+  // headlights: a soft additive pool of light on the road ahead of each car (rivals only when not on low quality)
+  const beams: THREE.Mesh[] = []
+  if (night) {
+    const beamTex = tex(makeBeamTexture())
+    const beamMat = new THREE.MeshBasicMaterial({ map: beamTex, color: '#fff0cc', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.7, fog: false })
+    const beamGeo = new THREE.PlaneGeometry(30, 15)
+    beamGeo.rotateX(-Math.PI / 2)
+    for (let i = 0; i < s.cars.length; i++) {
+      const b = new THREE.Mesh(beamGeo, beamMat)
+      b.renderOrder = -10
+      b.frustumCulled = false
+      scene.add(b)
+      beams.push(b)
+    }
+  }
   scene.add(smoke.bb.mesh)
 
   /* ---------- camera state ---------- */
@@ -776,11 +801,12 @@ export function createF1View(s: F1Session, q0: Quality): F1View {
     camera.far = q.far * 1.05
     camera.updateProjectionMatrix()
     const fog = scene.fog as THREE.Fog
-    fog.near = q.far * 0.3
-    fog.far = q.far
+    fog.near = q.far * 0.3 * fogK
+    fog.far = q.far * fogK
     for (const f of fences) f.visible = q.detail >= 1
     treeMesh.count = Math.max(1, Math.round((C.trees.length / 3) * Math.max(0.5, q.density)))
     smoke.limit = q.particles
+    for (let i = 1; i < beams.length; i++) beams[i].visible = q.detail >= 1
     blobMat.opacity = q.shadows ? 0.55 : 0.85
     sun.castShadow = q.shadows
   }
@@ -816,6 +842,14 @@ export function createF1View(s: F1Session, q0: Quality): F1View {
       poseCar(v.model, v.spin, f.delta, f.drs ? 1 : 0, f.brakeT, rain)
       v.blob.position.set(x, 0.02, z)
       v.blob.rotation.y = -c.heading
+      if (night) {
+        // the 30 m pool is centred 17 m ahead of the car's middle, so it starts under the nose and reaches about 32 m
+        const b = beams[i]
+        const hx = Math.cos(c.heading)
+        const hz = Math.sin(c.heading)
+        b.position.set(x + hx * 17, 0.05, z + hz * 17)
+        b.rotation.y = -c.heading
+      }
 
       // skid marks and smoke from sliding wheels
       const ch = Math.cos(c.heading)

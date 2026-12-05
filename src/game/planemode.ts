@@ -14,7 +14,7 @@ import { speedLines } from './speedfx'
 
 export type PlaneMission = 'free' | 'race' | 'landing'
 export interface PlaneEvents {
-  finish(r: { kind: PlaneMission; time: number; lines: string[]; score: number; ghostSaved: boolean }): void
+  finish(r: { kind: PlaneMission; time: number; lines: string[]; score: number; ghostSaved: boolean; crashes: number }): void
 }
 
 /** a held key pushes toward ±1 at `rate`/s; released (or reversed) it springs back quickly */
@@ -27,14 +27,14 @@ function rampKey(cur: number, want: number, rate: number, dt: number): number {
 let islandCache: Island | null = null
 const island = () => (islandCache ??= buildIsland(7))
 
-export function makePlaneMode(host: RunnerHost, mission: PlaneMission, ev: PlaneEvents, seed?: number) {
+export function makePlaneMode(host: RunnerHost, mission: PlaneMission, ev: PlaneEvents, seed?: number, night = false) {
   return (q0: QualityName): Mode => {
     let q = q0
     const isl = island()
     const wind: Wind = makeWind(seed ?? Math.random())
     if (mission === 'landing') { const r2 = seed === undefined ? Math.random() : (seed * 9301 % 1); wind.baseFrom = Math.PI / 2 + (r2 - 0.5) * 0.9; wind.baseSpeed = 2 + ((r2 * 7.7) % 1) * 5; stepWind(wind, 0) }
     const a: Aircraft = makeAircraft()
-    const view = createPlaneView(isl, QUALITY[q], '#c8102e', mission === 'race')
+    const view = createPlaneView(isl, QUALITY[q], '#c8102e', mission === 'race', night)
     const inst = createInstruments(isl, terrainImage())
     const fps = new FpsMeter()
     const inp: FlightInput = { pitch: 0, roll: 0, yaw: 0, thrRate: 0, thrSet: -1, brake: false, flap: 0, trimRate: 0 }
@@ -51,6 +51,7 @@ export function makePlaneMode(host: RunnerHost, mission: PlaneMission, ev: Plane
     let wantLand = false
     let touch: { sink: number; ias: number; along: number; off: number } | null = null
     let crashed = false
+    let crashes = 0
     let sound: GameSound | null = null
     let soundFailed = false
     let squealT = 0
@@ -119,7 +120,7 @@ export function makePlaneMode(host: RunnerHost, mission: PlaneMission, ev: Plane
       const wasCrash = a.crashT > 0
       stepAircraft(a, env, inp, dt)
       time += dt
-      if (a.crashT > 0 && !wasCrash) { crashed = true; squealT = 0 }
+      if (a.crashT > 0 && !wasCrash) { crashed = true; crashes++; squealT = 0 }
       if (wasCrash && a.crashT <= 0) { crashed = false; start() }
 
       // missions
@@ -158,7 +159,7 @@ export function makePlaneMode(host: RunnerHost, mission: PlaneMission, ev: Plane
           `Landing score: ${score} / 100${score >= 85 ? ' (excellent)' : score >= 65 ? ' (good)' : ' (keep practising)'}.`,
         ]
         const ghostSaved = mission === 'race' && saveGhost('plane:ring', Math.round(raceTime * 1000), rec)
-        ev.finish({ kind: mission, time: mission === 'race' ? raceTime : time, lines, score, ghostSaved })
+        ev.finish({ kind: mission, time: mission === 'race' ? raceTime : time, lines, score, ghostSaved, crashes })
       }
       prev.x = a.pos.x; prev.y = a.pos.y; prev.z = a.pos.z
       if (mission === 'race' && !finished && a.crashT <= 0 && (raceTime > 0 || !a.onGround)) {

@@ -9,7 +9,7 @@ import type { Aircraft, Wind } from './aircraft'
 import { buildPlane, posePlane, type PlaneModel } from './plane3d'
 import { ghostify } from './ghost'
 import {
-  Billboards, blobTexture, boxAt, canvas2d, glowTexture, makeSky, merge, noiseTexture, paint, puffTexture, rng,
+  Billboards, blobTexture, boxAt, canvas2d, glowTexture, makeSky, makeStars, merge, noiseTexture, paint, puffTexture, rng,
   textTexture, texture, type Quality,
 } from './gfx'
 
@@ -128,23 +128,32 @@ export function terrainImage(): HTMLCanvasElement | null {
 
 /* ------------------------------------ the view ------------------------------------ */
 
-export function createPlaneView(isl: Island, q0: Quality, livery: string, rings: boolean): PlaneView {
+export function createPlaneView(isl: Island, q0: Quality, livery: string, rings: boolean, night = false): PlaneView {
   let q = q0
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.05, 30000)
   const sunDir = new THREE.Vector3(-0.35, 0.72, -0.45).normalize()
-  const sky = makeSky(25000, '#2b6cc4', '#cadff0', sunDir)
+  const sky = night ? makeSky(25000, '#030818', '#13204a', sunDir) : makeSky(25000, '#2b6cc4', '#cadff0', sunDir)
   scene.add(sky.mesh)
-  const fogColor = new THREE.Color('#c9dcec')
-  const white = new THREE.Color('#e8ecf0')
+  if (night) {
+    // no sun disc, a dark horizon and stars
+    const u = (sky.mesh.material as THREE.ShaderMaterial).uniforms
+    u.sunDir.value.set(0, -1, 0)
+    u.ground.value.set('#0b1126')
+    sky.mesh.add(makeStars(q0.detail === 0 ? 200 : 450))
+  }
+  const fogColor = new THREE.Color(night ? '#0f1a3c' : '#c9dcec')
+  // what the fog turns into inside a cloud
+  const white = new THREE.Color(night ? '#1c2748' : '#e8ecf0')
+  const fogK = night ? 0.85 : 1
   const fog = new THREE.Fog(fogColor.getHex(), 400, 9000)
   scene.fog = fog
   const disposables: { dispose(): void }[] = []
   const tex = <T extends THREE.Texture>(t: T) => { disposables.push(t); return t }
 
-  const hemi = new THREE.HemisphereLight('#d3e4ff', '#5d6b48', 1.3)
+  const hemi = night ? new THREE.HemisphereLight('#6f86c8', '#222c46', 0.75) : new THREE.HemisphereLight('#d3e4ff', '#5d6b48', 1.3)
   scene.add(hemi)
-  const sun = new THREE.DirectionalLight('#fff3df', 2.7)
+  const sun = night ? new THREE.DirectionalLight('#9db4ff', 0.6) : new THREE.DirectionalLight('#fff3df', 2.7)
   const sc = sun.shadow.camera as THREE.OrthographicCamera
   sc.left = -22; sc.right = 22; sc.top = 22; sc.bottom = -22; sc.near = 1; sc.far = 300
   sun.shadow.bias = -0.0005
@@ -450,6 +459,7 @@ export function createPlaneView(isl: Island, q0: Quality, livery: string, rings:
   }
   const PN = puffOf.length
   const cloudBB = new Billboards(PN, tex(puffTexture()))
+  if (night) cloudBB.setDim(0.16)
   cloudBB.mesh.renderOrder = 2
   scene.add(cloudBB.mesh)
   const order = new Int32Array(PN)
@@ -504,6 +514,16 @@ export function createPlaneView(isl: Island, q0: Quality, livery: string, rings:
   /* ---------- the aircraft ---------- */
   const plane: PlaneModel = buildPlane(livery, q.detail)
   scene.add(plane.root)
+  // night: a warm cabin lamp over the panel and a landing light in the nose (skipped on low quality)
+  const cabinLamp = new THREE.PointLight('#ffd9a0', 1.1, 6, 2)
+  cabinLamp.position.set(0.1, 1.0, 0)
+  const landingLight = new THREE.SpotLight('#fff2d6', 5200, 450, 0.2, 0.55, 2)
+  landingLight.position.set(1.6, -0.1, 0)
+  landingLight.target.position.set(60, -7, 0)
+  if (night) {
+    plane.root.add(cabinLamp, landingLight, landingLight.target)
+    cabinLamp.visible = landingLight.visible = q.detail > 0
+  }
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(9, 11).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex(blobTexture()), transparent: true, depthWrite: false, opacity: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }))
   scene.add(blob)
 
@@ -540,8 +560,9 @@ export function createPlaneView(isl: Island, q0: Quality, livery: string, rings:
     const far = q.far * 2
     camera.far = far * 1.2
     camera.updateProjectionMatrix()
-    fog.near = far * 0.08
-    fog.far = far
+    fog.near = far * 0.08 * fogK
+    fog.far = far * fogK
+    cabinLamp.visible = landingLight.visible = night && q.detail > 0
     trees.count = Math.max(1, Math.round(treeCount * q.density))
     sun.castShadow = q.shadows
     writeClouds(camera.position.x, camera.position.y, camera.position.z, q.detail > 0)
@@ -634,7 +655,7 @@ export function createPlaneView(isl: Island, q0: Quality, livery: string, rings:
       if (d2 < 1) inside = Math.max(inside, Math.min(1, (1 - d2) * 3.5))
     }
     camCloud += (inside - camCloud) * Math.min(1, dt * 4)
-    const far = q.far * 2
+    const far = q.far * 2 * fogK
     fog.near = far * 0.08 * (1 - camCloud)
     fog.far = far + (30 - far) * Math.pow(camCloud, 0.6)
     fog.color.copy(fogColor).lerp(white, camCloud)
@@ -650,7 +671,7 @@ export function createPlaneView(isl: Island, q0: Quality, livery: string, rings:
       const l = lightList[i]
       const dx = l.x - cp.x, dy = l.y - cp.y, dz = l.z - cp.z
       const d = Math.hypot(dx, dy, dz)
-      lights.size[i * 2] = Math.max(l.s, d * 0.0035)
+      lights.size[i * 2] = Math.max(l.s, d * 0.0035) * (night ? 1.7 : 1)
       let al = d > fog.far ? 0 : 1 - camCloud
       if (l.kind >= 1 && l.kind <= 10) al *= l.kind === 11 - strobe ? 1 : 0.75
       if (l.kind >= 100) {
@@ -664,7 +685,7 @@ export function createPlaneView(isl: Island, q0: Quality, livery: string, rings:
         lights.col[i * 3 + 1] = isWhite ? 1 : 0.12
         lights.col[i * 3 + 2] = isWhite ? 1 : 0.1
         if (!approachSide) al = 0
-        lights.size[i * 2] = Math.max(1, d * 0.005)
+        lights.size[i * 2] = Math.max(1, d * 0.005) * (night ? 1.5 : 1)
       }
       lights.alpha[i] = al
     }

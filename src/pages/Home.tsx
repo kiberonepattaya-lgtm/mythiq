@@ -19,6 +19,7 @@ import { useDispatch, useProgress } from '../state/progress'
 import { usePrefs } from '../state/prefs'
 import { LOADING_LINES, roast, useAprilFools } from '../lib/aprilfools'
 import { useToast } from '../state/toast'
+import { RunawayPromo } from '../components/AprilGags'
 import { REAL_FAKE } from '../data/realfake'
 import { TRIVIA } from '../data/trivia'
 
@@ -308,6 +309,7 @@ export default function Home() {
           </motion.div>
           <p className="mt-5 text-sm text-muted">{discovered.length > 0 ? `You’ve uncovered ${discovered.length.toLocaleString()} of ${FACTS.length.toLocaleString()} so far.` : 'No account. No ads. Just curiosity.'}</p>
           <AprilLoading />
+          <RunawayPromo />
         </div>
         <FeaturedCard />
         <div aria-hidden className="hero-backdrop"><i className="hb-grid" /><i className="hb-a" /><i className="hb-b" /></div>

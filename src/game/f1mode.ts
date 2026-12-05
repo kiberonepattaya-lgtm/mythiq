@@ -1,17 +1,17 @@
 // Fly & Drive 3D: the F1 mode wired into the runner. Input -> race session -> 3D view + HUD + sound.
 
 import type * as THREE from 'three'
-import { COMPOUND, RPM_MAX, type Compound } from './f1'
+import { COMPOUND, RPM_MAX, U, relS, type Compound } from './f1'
 import { createSession, stepSession, type F1Mode, type PlayerInput } from './f1race'
 import { F1_CAMS, createF1View } from './f1scene'
 import { createF1Hud } from './f1hud'
 import { QUALITY, type QualityName } from './gfx'
-import { createGameSound, type GameSound } from './hum'
+import { createGameSound, radioCall, stopRadio, type GameSound } from './hum'
 import { FpsMeter, ramp, type FrameInput, type Mode, type RunnerHost } from './runner'
 import { GhostPlayer, GhostRecorder, loadGhost, saveGhost } from './ghost'
 import { speedLines } from './speedfx'
 
-export interface F1Setup { mode: F1Mode; laps: number; compound: Compound; opponents: number; seed?: number }
+export interface F1Setup { mode: F1Mode; laps: number; compound: Compound; opponents: number; seed?: number; night?: boolean }
 export interface F1Events {
   /** `ghost` is true when this lap is saved as the new best-lap ghost */
   lap(lapSec: number, ghost: boolean): void
@@ -22,7 +22,7 @@ export function makeF1Mode(host: RunnerHost, setup: F1Setup, ev: F1Events) {
   return (q0: QualityName): Mode => {
     let q = q0
     const s = createSession({ mode: setup.mode, laps: setup.laps, compound: setup.compound, opponents: setup.opponents, seed: setup.seed })
-    const view = createF1View(s, QUALITY[q])
+    const view = createF1View(s, QUALITY[q], !!setup.night)
     const hud = createF1Hud(s.circuit)
     const fps = new FpsMeter()
     let cam = 0
@@ -37,6 +37,7 @@ export function makeF1Mode(host: RunnerHost, setup: F1Setup, ev: F1Events) {
     const player = stored && stored.stride === 3 ? new GhostPlayer(stored) : null
     let recStart = -2
     let boxPulse = false
+    let blipPending = false
     const inp: PlayerInput = { steer: 0, throttle: 0, boost: false, cycle: false, box: false }
     let gas = 0
     let brake = 0
@@ -70,9 +71,12 @@ export function makeF1Mode(host: RunnerHost, setup: F1Setup, ev: F1Events) {
       boxPulse = false
       if (drsPulse > 0) drsPulse -= dt
       if (i.pressed.has('KeyC')) cam = (cam + 1) % F1_CAMS.length
+      const wasReq = s.cars[0].f1.pitReq
       stepSession(s, dt, inp)
 
       const me = s.cars[0]
+      // the pit wall calls you in: a radio squelch and "Box, box" (only for a request, not a cancel)
+      if (!wasReq && me.f1.pitReq && !me.f1.pilot) { blipPending = true; radioCall(host.soundLevel()) }
       let saved = false
       if (s.lapEv & 1) {
         hud.lap(s)
@@ -104,9 +108,10 @@ export function makeF1Mode(host: RunnerHost, setup: F1Setup, ev: F1Events) {
 
     function soundUpdate(level: number) {
       if (level > 0 && !sound && !soundFailed) { sound = createGameSound('f1'); soundFailed = !sound }
+      if (level <= 0) blipPending = false
       if (!sound) return
       sound.level(level)
-      if (level <= 0) return
+      if (level <= 0) { blipPending = false; return }
       sound.resume()
       const me = s.cars[0].f1
       sound.engine(me.fuel > 0 || s.phase === 'countdown' ? me.rpm / RPM_MAX : 0, Math.max(0, inp.throttle))
@@ -124,6 +129,10 @@ export function makeF1Mode(host: RunnerHost, setup: F1Setup, ev: F1Events) {
       for (let w = 0; w < 4; w++) sl = Math.max(sl, me.slide[w])
       sound.squeal(me.surface === 2 ? 0 : sl * Math.min(1, Math.abs(me.u) / 10))
       sound.horn(false)
+      // grandstand crowd: a gentle bed all lap, swelling within ~300 m of the start / finish line
+      const toLine = Math.abs(relS(s.circuit, me.s)) / U
+      sound.crowd(0.35 + 0.65 * Math.max(0, 1 - toLine / 300))
+      if (blipPending) { blipPending = false; sound.blip() }
     }
 
     return {
@@ -142,7 +151,7 @@ export function makeF1Mode(host: RunnerHost, setup: F1Setup, ev: F1Events) {
         else if (id === 'chase') cam = 0
       },
       sound: soundUpdate,
-      dispose() { sound?.stop(); view.dispose() },
+      dispose() { stopRadio(); sound?.stop(); view.dispose() },
     }
   }
 }
