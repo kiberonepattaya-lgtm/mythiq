@@ -144,9 +144,9 @@ export function ThemePanel({ open, onClose }: { open: boolean; onClose: () => vo
                   aria-controls={`panel-${t.id}`}
                   tabIndex={tab === t.id ? 0 : -1}
                   onClick={() => setTab(t.id)}
-                  className={`flex flex-col items-center gap-1 rounded-xl px-1 py-2 text-[11px] font-medium transition-colors ${tab === t.id ? 'bg-accent text-onaccent shadow' : 'text-muted hover:bg-fg/10 hover:text-fg'}`}
+                  className={`flex min-w-0 flex-col items-center gap-1 overflow-hidden rounded-xl px-1 py-2 text-[11px] font-medium transition-colors ${tab === t.id ? 'bg-accent text-onaccent shadow' : 'text-muted hover:bg-fg/10 hover:text-fg'}`}
                 >
-                  <t.icon size={17} /> {t.label}
+                  <t.icon size={17} /> <span className="max-w-full truncate">{t.label}</span>
                 </button>
               ))}
             </div>

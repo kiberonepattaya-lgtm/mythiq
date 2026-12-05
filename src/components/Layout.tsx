@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { BarChart3, Brain, CalendarCheck, Compass, Crown, Gem, Home, LayoutDashboard, MessageCircle, FlaskConical, Library, LogIn, LogOut, Menu, Music, Music2, PenLine, Plane, ScanSearch, Search, Settings, Target, User, Wallet, X } from 'lucide-react'
 import { Link, useRoute } from '../lib/router'
@@ -134,6 +134,26 @@ export function Layout({ children }: { children: ReactNode }) {
   const { enabled: authOn, cloud, user, signOut } = useAuth()
   const { isPro } = usePro()
   const { prefs, setMusic, setChristmas, setScene, setFocus } = usePrefs()
+  const navRef = useRef<HTMLElement>(null)
+  // keep the top bar inside the screen: raise the compact level until nothing overflows (fonts and text size change widths)
+  useLayoutEffect(() => {
+    const el = navRef.current
+    if (!el) return
+    const fit = () => {
+      let c = 0
+      el.dataset.c = '0'
+      while (el.scrollWidth > el.clientWidth + 1 && c < 7) { c++; el.dataset.c = String(c) }
+    }
+    fit()
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fit) : null
+    ro?.observe(el)
+    for (const child of Array.from(el.children)) ro?.observe(child)
+    window.addEventListener('resize', fit)
+    const fonts = document.fonts
+    fonts?.addEventListener?.('loadingdone', fit)
+    void fonts?.ready.then(fit)
+    return () => { ro?.disconnect(); window.removeEventListener('resize', fit); fonts?.removeEventListener?.('loadingdone', fit) }
+  })
   const social = useSocial()
   const pendingGifts = user ? social.gifts.filter((g) => g.toId === user.id && !g.claimed).length : 0
   const shell = shellOf(activeTheme(prefs))
@@ -198,12 +218,12 @@ export function Layout({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <header className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 ${scrolled ? 'border-b border-line bg-bg/75 backdrop-blur-xl' : 'border-b border-transparent'}`}>
-        <nav aria-label="Main" className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+        <nav ref={navRef} aria-label="Main" className="hdr mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
           <Link to="/" className="flex items-center gap-2.5" aria-label="MYTHIQ home">
             <LogoMark size={34} />
-            <Wordmark className="text-lg" />
+            <span className="hp-word contents"><Wordmark className="text-lg" /></span>
           </Link>
-          <ul className="hidden items-center gap-0.5 whitespace-nowrap 2xl:flex">
+          <ul className="hp-nav hidden items-center gap-0.5 whitespace-nowrap 2xl:flex">
             {NAV.map((n) => (
               <li key={n.to}>
                 <Link to={n.to} aria-current={active(n.to) ? 'page' : undefined} className={`relative isolate whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${active(n.to) ? 'text-fg' : 'text-muted hover:text-fg'}`}>
@@ -213,39 +233,39 @@ export function Layout({ children }: { children: ReactNode }) {
               </li>
             ))}
           </ul>
-          <div className="flex items-center gap-1">
-            <Link to="/" aria-label="Home: back to the start page" title="Home" aria-current={route.path === '/' ? 'page' : undefined} className={`hidden items-center gap-2 rounded-lg p-2 text-sm font-medium transition-colors hover:bg-fg/10 hover:text-fg sm:inline-flex 2xl:px-3.5 ${route.path === '/' ? 'text-fg' : 'text-muted'}`}>
+          <div className="flex shrink-0 items-center gap-1">
+            <Link to="/" aria-label="Home: back to the start page" title="Home" aria-current={route.path === '/' ? 'page' : undefined} className={`hp1 hidden items-center gap-2 rounded-lg p-2 text-sm font-medium transition-colors hover:bg-fg/10 hover:text-fg sm:inline-flex 2xl:px-3.5 ${route.path === '/' ? 'text-fg' : 'text-muted'}`}>
               <Home size={19} /> <span className="hidden 2xl:inline">Home</span>
             </Link>
-            <button onClick={() => setSearchOpen(true)} aria-label="Search facts (press /)" className="rounded-lg p-2 text-muted transition-colors hover:bg-fg/10 hover:text-fg">
+            <button onClick={() => setSearchOpen(true)} aria-label="Search facts (press /)" className="hp5 rounded-lg p-2 text-muted transition-colors hover:bg-fg/10 hover:text-fg">
               <Search size={19} />
             </button>
-            <VoiceButton />
-            <Link to="/community" aria-label={pendingGifts ? `Community, ${pendingGifts} present${pendingGifts > 1 ? 's' : ''} waiting` : 'Community: chat, reviews and gifts'} title="Community" className="relative rounded-lg p-2 text-muted transition-colors hover:bg-fg/10 hover:text-fg">
+            <span className="hp1 contents"><VoiceButton /></span>
+            <Link to="/community" aria-label={pendingGifts ? `Community, ${pendingGifts} present${pendingGifts > 1 ? 's' : ''} waiting` : 'Community: chat, reviews and gifts'} title="Community" className="hp2 relative rounded-lg p-2 text-muted transition-colors hover:bg-fg/10 hover:text-fg">
               <MessageCircle size={19} />
               {pendingGifts > 0 && <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-bad ring-2 ring-bg" />}
             </Link>
-            <WalletMenu />
-            <span aria-hidden className="mx-1 hidden h-6 w-px bg-line sm:block" />
+            <span className="hp4 contents"><WalletMenu /></span>
+            <span aria-hidden className="hp3 mx-1 hidden h-6 w-px bg-line sm:block" />
             <button
               role="switch"
               aria-checked={prefs.focus}
               onClick={() => setFocus(!prefs.focus)}
               title={prefs.focus ? 'Focus mode is on: plain background, no effects, no sound' : 'Focus mode: plain background, no effects, no sound'}
-              className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm font-medium transition-colors ${prefs.focus ? 'border-accent bg-accent/20 text-fg' : 'border-line text-muted hover:border-fg/30 hover:text-fg'}`}
+              className={`hp3 flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm font-medium transition-colors ${prefs.focus ? 'border-accent bg-accent/20 text-fg' : 'border-line text-muted hover:border-fg/30 hover:text-fg'}`}
             >
               <span className="hidden lg:inline">Focus</span>
               <span className={`relative h-4 w-7 rounded-full transition-colors ${prefs.focus ? 'bg-accent' : 'bg-fg/25'}`}>
                 <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${prefs.focus ? 'left-[14px]' : 'left-0.5'}`} />
               </span>
             </button>
-            <button onClick={() => setMusic(!prefs.music)} aria-label={prefs.music ? 'Turn music off' : 'Turn music on'} aria-pressed={prefs.music} hidden={prefs.focus} className={`rounded-lg p-2 transition-colors hover:bg-fg/10 ${prefs.music ? 'text-accent2' : 'text-muted hover:text-fg'}`}>
+            <button onClick={() => setMusic(!prefs.music)} aria-label={prefs.music ? 'Turn music off' : 'Turn music on'} aria-pressed={prefs.music} hidden={prefs.focus} className={`hp2 rounded-lg p-2 transition-colors hover:bg-fg/10 ${prefs.music ? 'text-accent2' : 'text-muted hover:text-fg'}`}>
               {prefs.music ? <Music2 size={19} /> : <Music size={19} />}
             </button>
             <button onClick={() => setTheme(true)} aria-label="Settings" title="Settings" className="inline-flex items-center gap-2 rounded-lg p-2 text-sm font-medium text-muted transition-colors hover:bg-fg/10 hover:text-fg 2xl:px-3.5">
               <Settings size={19} /> <span className="hidden 2xl:inline">Settings</span>
             </button>
-            <span aria-hidden className="mx-1 hidden h-6 w-px bg-line sm:block" />
+            <span aria-hidden className="hp3 mx-1 hidden h-6 w-px bg-line sm:block" />
             <Link
               to="/pro"
               aria-label={isPro ? 'MYTHIQ Pro (active)' : 'Go Pro'}
@@ -254,7 +274,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <Crown size={15} /> <span className="hidden md:inline">{isPro ? 'Pro' : 'Go Pro'}</span>
             </Link>
             {authOn && !user && (
-              <Link to="/login" className="hidden rounded-lg px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:bg-fg/10 hover:text-fg xl:inline-flex">
+              <Link to="/login" className="hp3 hidden rounded-lg px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:bg-fg/10 hover:text-fg xl:inline-flex">
                 Log in
               </Link>
             )}
@@ -262,7 +282,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <Avatar size={26} /> <span className="hidden max-w-[11rem] truncate sm:inline"><span className="hidden 2xl:inline">Cabinet · </span>Lv <CountUp value={level} animateOnMount={false} duration={0.5} /></span>
               {isPro && <Crown size={14} className="text-orange" aria-hidden />}
             </Link>
-            <button onClick={() => setMenu(true)} aria-label="Open menu" className="rounded-lg p-2 text-muted hover:bg-fg/10 hover:text-fg 2xl:hidden">
+            <button onClick={() => setMenu(true)} aria-label="Open menu" className="hp-burger rounded-lg p-2 text-muted hover:bg-fg/10 hover:text-fg 2xl:hidden">
               <Menu size={20} />
             </button>
           </div>

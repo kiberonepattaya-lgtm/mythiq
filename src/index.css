@@ -416,3 +416,14 @@ header nav a, header nav button { white-space: nowrap; }
   .sheen::after { display: none; }
   .hero-backdrop > i { animation: none; }
 }
+
+/* Header that always fits: Layout.tsx measures the bar and raises data-c (0-5) until nothing overflows, whatever the
+   font, text size or screen width. Each level hides the next least important group. */
+.hdr:not([data-c="0"]) .hp-nav { display: none !important; }
+.hdr:not([data-c="0"]) .hp-burger { display: inline-flex !important; }
+.hdr:is([data-c="2"], [data-c="3"], [data-c="4"], [data-c="5"], [data-c="6"], [data-c="7"]) .hp1,
+.hdr:is([data-c="3"], [data-c="4"], [data-c="5"], [data-c="6"], [data-c="7"]) .hp2,
+.hdr:is([data-c="4"], [data-c="5"], [data-c="6"], [data-c="7"]) .hp3,
+.hdr:is([data-c="5"], [data-c="6"], [data-c="7"]) .hp4,
+.hdr:is([data-c="6"], [data-c="7"]) .hp-word,
+.hdr[data-c="7"] .hp5 { display: none !important; }
