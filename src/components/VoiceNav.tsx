@@ -10,14 +10,16 @@ import { useCalm } from '../lib/fx'
 import { ASK_GUIDE_EVENT } from './Assistant'
 
 type CmdId =
-  | 'games' | 'trivia' | 'realfake' | 'mystery' | 'daily' | 'quests' | 'home' | 'library' | 'discover' | 'profile' | 'cabinet'
+  | 'games' | 'f1' | 'plane' | 'trivia' | 'realfake' | 'mystery' | 'daily' | 'quests' | 'home' | 'library' | 'discover' | 'profile' | 'cabinet'
   | 'back' | 'down' | 'up' | 'top' | 'bottom' | 'dark' | 'light' | 'help' | 'cancel' | 'search'
 
 interface Cmd extends VoiceCommand<CmdId> { say: string; does: string; to?: string }
 
 /** Site voice commands. `say` is what the help list shows; `phrases` is what is matched (fuzzy, see lib/voice). */
 export const VOICE_COMMANDS: Cmd[] = [
-  { id: 'games', to: '/game', say: 'open games / play', does: 'Fly & Drive game', phrases: ['games', 'game', 'play', 'play a game', 'fly and drive', 'fly', 'drive', 'racing', 'plane'] },
+  { id: 'games', to: '/game', say: 'open games / play', does: 'Fly & Drive game', phrases: ['games', 'game', 'play', 'play a game', 'fly and drive', 'racing'] },
+  { id: 'f1', to: '/game?v1=f1', say: 'formula one', does: 'Formula 1 game', phrases: ['formula one', 'formula 1', 'f1', 'f one', 'race car', 'drive'] },
+  { id: 'plane', to: '/game?v1=plane', say: 'plane', does: 'Plane game', phrases: ['plane', 'airplane', 'aeroplane', 'fly', 'flight', 'fly a plane', 'flight simulator'] },
   { id: 'trivia', to: '/trivia', say: 'trivia', does: 'Trivia Arena', phrases: ['trivia', 'trivia arena', 'quiz'] },
   { id: 'realfake', to: '/real-or-fake', say: 'real or fake', does: 'Real or Fake', phrases: ['real or fake', 'real fake', 'true or false'] },
   { id: 'mystery', to: '/mystery', say: 'mystery', does: 'Mystery Lab', phrases: ['mystery', 'mystery lab', 'mysteries'] },

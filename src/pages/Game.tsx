@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { CircleDot, Flag, Gauge, Mic, MicOff, MonitorCog, Pause, Plane, Play, PlaneLanding, RotateCcw, Timer, Trophy, Users, Volume2, VolumeX, X } from 'lucide-react'
+import { CircleDot, Flag, Gauge, Keyboard, Mic, MicOff, MonitorCog, Pause, Plane, Play, PlaneLanding, RotateCcw, Timer, Trophy, Users, Volume2, VolumeX, X } from 'lucide-react'
 import { Button, Chip, Eyebrow, Page } from '../components/ui'
 import { useRoute } from '../lib/router'
 import { usePrefs } from '../state/prefs'
@@ -201,6 +201,13 @@ function Lobby({ setup, setSetup, onStart }: { setup: Setup; setSetup: (s: Setup
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-4">
             <Button size="lg" onClick={onStart} icon={<Play size={18} />}>{startLabel}</Button>
+            {!f1 && (
+              <p className="flex flex-wrap items-center gap-2 text-sm text-muted" aria-label="Best results">
+                <Trophy size={15} className="shrink-0 text-accent2" aria-hidden />
+                <span>Best ring race: <b className="text-fg">{best[PLANE_RACE] ? fmtTime(best[PLANE_RACE] / 1000) : 'none yet'}</b></span>
+                <span>Best landing: <b className="text-fg">{best[PLANE_LANDING] !== undefined ? `${best[PLANE_LANDING]} / 100` : 'none yet'}</b></span>
+              </p>
+            )}
             {f1 && (
               <p className="flex flex-wrap items-center gap-2 text-sm text-muted" aria-label="Best times">
                 <Trophy size={15} className="shrink-0 text-accent2" aria-hidden />
@@ -214,7 +221,7 @@ function Lobby({ setup, setSetup, onStart }: { setup: Setup; setSetup: (s: Setup
         <section className="surface rounded-3xl p-6" aria-label="Controls">
           <h2 className="mb-3 font-display text-xl font-bold">Controls</h2>
           <div className="space-y-1.5 text-sm text-muted"><KeyHelp vehicle={setup.vehicle} /></div>
-          <p className="mt-3 text-sm text-muted">Anytime: <Key>Esc</Key>/<Key>P</Key> pause · <Key>M</Key> mute · <Key>V</Key> voice commands (Chrome / Edge). Touch screens get on-screen buttons.</p>
+          <p className="mt-3 text-sm text-muted">Anytime: <Key>Esc</Key>/<Key>P</Key> pause · <Key>M</Key> mute · <Key>V</Key> voice commands (Chrome / Edge) · <Key>H</Key> or <Key>?</Key> controls · <Key>R</Key> restart (when paused or finished). Touch screens get on-screen buttons.</p>
           <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-muted">
             {f1 ? <>
               <li>Keep the tyres between 90 and 110 °C. Sliding, wheelspin and locked brakes heat and wear them; worn tyres slide, 0 % is a puncture.</li>
@@ -313,6 +320,9 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
   const [announce, setAnnounce] = useState('')
   const [quality, setQualityName] = useState<QualityName | null>(null)
   const [failed, setFailed] = useState(false)
+  const [help, setHelp] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const helpRef = useRef(false)
   const touch = useRef<TouchState>(makeTouch())
   const voiceLine = useRef<{ text: string; until: number }>({ text: '', until: 0 })
   const pausedRef = useRef(false)
@@ -334,6 +344,19 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
     if (!p) { const a = document.activeElement as HTMLElement | null; a?.blur?.() }
   }, [])
 
+  const toggleHelp = useCallback(() => {
+    const open = !helpRef.current
+    helpRef.current = open
+    setHelp(open)
+    setPaused(open)
+  }, [setPaused])
+
+  // the splash fades after a moment so the first 3D frame is ready behind it
+  useEffect(() => {
+    const id = window.setTimeout(() => setLoading(false), 1100)
+    return () => window.clearTimeout(id)
+  }, [])
+
   const toggleMute = useCallback(() => {
     setMuted((m) => {
       save(STORE, { ...readSaved(), muted: !m })
@@ -351,7 +374,7 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
     show(`Voice: ${VOICE_LABEL[m.id] ?? m.id}`)
     setAnnounce(`Voice command: ${VOICE_LABEL[m.id] ?? m.id}.`)
     if (m.id === 'pause') { if (!doneRef.current) setPaused(true) }
-    else if (m.id === 'resume') setPaused(false)
+    else if (m.id === 'resume') { helpRef.current = false; setHelp(false); setPaused(false) }
     else if (m.id === 'restart') onAgain()
     else if (m.id === 'mute') { if (!muted) toggleMute() }
     else if (m.id === 'unmute') { if (muted) toggleMute() }
@@ -380,10 +403,14 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
     const onDown = (e: KeyboardEvent) => {
       if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return
       if (e.code === 'Escape' || e.code === 'KeyP') {
-        if (!e.repeat && !doneRef.current) setPaused(!pausedRef.current)
+        if (!e.repeat && !doneRef.current) {
+          if (helpRef.current) { helpRef.current = false; setHelp(false); setPaused(false) } else setPaused(!pausedRef.current)
+        }
         e.preventDefault()
         return
       }
+      if ((e.code === 'KeyH' || e.key === '?') && !e.repeat) { if (!doneRef.current) toggleHelp(); e.preventDefault(); return }
+      if (e.code === 'KeyR' && !e.shiftKey && !e.repeat && (pausedRef.current || doneRef.current)) { onAgain(); e.preventDefault(); return }
       if (e.code === 'KeyM' && !e.repeat) { toggleMute(); e.preventDefault(); return }
       if (e.code === 'KeyV' && !e.repeat) { voiceToggle.current(); e.preventDefault(); return }
       if (pausedRef.current || doneRef.current) return
@@ -525,6 +552,7 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
           {voice.supported && (
             <Button variant={voice.listening ? 'primary' : 'outline'} size="sm" onClick={voice.toggle} icon={voice.listening ? <Mic size={15} /> : <MicOff size={15} />} aria-pressed={voice.listening} aria-label={voice.listening ? 'Stop voice commands' : 'Start voice commands'} title={f1 ? 'Say: box box, DRS, soft / medium / hard, camera, pause, resume, restart' : 'Say: full throttle, throttle up / down, idle, flaps, flaps up, brakes, camera, pause, resume, restart'}>{voice.listening ? 'Listening' : 'Voice'}</Button>
           )}
+          <Button variant="outline" size="sm" onClick={toggleHelp} disabled={!!result} icon={<Keyboard size={15} />} aria-pressed={help} aria-label="Show the controls" title="Controls (H or ?)">Controls</Button>
           <Button variant="outline" size="sm" onClick={toggleMute} icon={muted ? <VolumeX size={15} /> : <Volume2 size={15} />} aria-pressed={muted} aria-label={muted ? 'Unmute game sound' : 'Mute game sound'} title={soundOff ? 'Game sound is off in Settings or Focus mode' : undefined}>{muted ? 'Unmute' : 'Mute'}</Button>
           <Button variant="outline" size="sm" onClick={onExit} icon={<X size={15} />} aria-label="Leave the game and go back to the lobby">Lobby</Button>
         </div>
@@ -585,11 +613,30 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
           </div>
         )}
 
-        {paused && !result && (
+        {loading && !failed && (
+          <div className="gm-loading" role="status" aria-live="polite">
+            <div className="gm-loading-ring" aria-hidden />
+            <p className="font-display text-lg font-bold">{f1 ? 'Warming up the engine…' : 'Preparing for takeoff…'}</p>
+            <p className="text-sm opacity-70">MYTHIQ · Fly &amp; Drive 3D</p>
+          </div>
+        )}
+
+        {help && !result && (
+          <div className="gm-overlay" role="dialog" aria-modal="true" aria-label="Controls">
+            <div className="gm-card text-left">
+              <h2 className="mb-3 text-center font-display text-2xl font-bold">Controls</h2>
+              <div className="space-y-1.5 text-sm text-muted"><KeyHelp vehicle={setup.vehicle} /></div>
+              <p className="mt-3 text-sm text-muted"><Key>Esc</Key>/<Key>P</Key> pause · <Key>M</Key> mute · <Key>V</Key> voice · <Key>R</Key> restart (when paused) · <Key>H</Key> this help</p>
+              <div className="mt-5 flex justify-center"><Button onClick={toggleHelp} icon={<Play size={16} />} autoFocus>Back to the game</Button></div>
+            </div>
+          </div>
+        )}
+
+        {paused && !help && !result && (
           <div className="gm-overlay" role="dialog" aria-modal="true" aria-label="Game paused">
             <div className="gm-card">
               <h2 className="mb-1 font-display text-2xl font-bold">Paused</h2>
-              <p className="mb-4 text-sm text-muted">Press Esc or P to continue.</p>
+              <p className="mb-4 text-sm text-muted">Press Esc or P to continue · R restarts · H shows the controls.</p>
               <div className="mb-4 flex flex-wrap justify-center gap-2" role="group" aria-label="Graphics quality">
                 {QUALITIES.map((qv) => (
                   <Chip key={qv} active={setup.quality === qv} onClick={() => chooseQuality(qv)}>{qv === 'auto' ? 'Auto' : qv[0].toUpperCase() + qv.slice(1)}</Chip>
@@ -628,7 +675,7 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
         {f1
           ? <><Key>W</Key><Key>A</Key><Key>S</Key><Key>D</Key> drive · <Key>Space</Key> DRS · <Key>B</Key> box · <Key>T</Key> tyres · <Key>C</Key> camera</>
           : <><Key>S</Key>/<Key>W</Key> pitch · <Key>A</Key><Key>D</Key> roll · <Key>Q</Key><Key>E</Key> rudder · <Key>R</Key>/<Key>F</Key> throttle · <Key>X</Key>/<Key>G</Key> flaps · <Key>T</Key>/<Key>Y</Key> trim · <Key>Space</Key> brakes · <Key>C</Key> camera</>}
-        {' '}· <Key>M</Key> mute · <Key>V</Key> voice · <Key>Esc</Key> pause
+        {' '}· <Key>M</Key> mute · <Key>V</Key> voice · <Key>H</Key> help · <Key>Esc</Key> pause
         {soundOff ? ' · Game sound is off (Settings or Focus mode).' : ''}
       </p>
     </div>,

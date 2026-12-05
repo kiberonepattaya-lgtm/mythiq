@@ -3,7 +3,7 @@
  * - everything else (same-origin files, Google Fonts): network-first, cache as fallback
  * - old caches are removed on activate; a new version waits until the page asks to activate it
  */
-const VERSION = '78c32a7719'
+const VERSION = 'e557690f32'
 const SHELL_CACHE = 'mythiq-shell-' + VERSION
 const RUNTIME_CACHE = 'mythiq-runtime'
 const SHELL = [

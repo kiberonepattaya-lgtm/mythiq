@@ -170,3 +170,42 @@
   background: radial-gradient(circle at 35% 30%, rgb(120 255 170 / 0.5), rgb(20 120 70 / 0.55) 70%);
   border-color: rgb(160 255 200 / 0.7);
 }
+
+/* loading splash: covers the stage for a moment while the first 3D frame is drawn, then fades out */
+.gm-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  color: #fff;
+  background: radial-gradient(ellipse at center, #1b2146, #0c1020 75%);
+  pointer-events: none;
+  animation: gm-loading-out 0.45s ease-in 0.65s forwards;
+}
+.gm-loading-ring {
+  width: 2.6rem;
+  height: 2.6rem;
+  margin-bottom: 0.6rem;
+  border: 3px solid rgb(255 255 255 / 0.2);
+  border-top-color: #fff;
+  border-radius: 999px;
+  animation: gm-spin 0.8s linear infinite;
+}
+@keyframes gm-spin { to { transform: rotate(360deg); } }
+@keyframes gm-loading-out { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) {
+  .gm-loading-ring { animation: none; }
+}
+
+/* touch screens: no pull-to-refresh / bounce while playing, bigger buttons, keep clear of notches */
+.gm-full { overscroll-behavior: none; touch-action: none; }
+@media (pointer: coarse) {
+  .gm-tbtn { width: 4.6rem; height: 4.6rem; }
+  .gm-tbtn-sm { width: 3.7rem; height: 3.7rem; }
+  .gm-pad { padding: 0.75rem max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left)); }
+  .gm-full { padding-left: max(0.75rem, env(safe-area-inset-left)); padding-right: max(0.75rem, env(safe-area-inset-right)); }
+}
