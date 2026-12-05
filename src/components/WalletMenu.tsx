@@ -6,7 +6,7 @@ import { Link, useRoute } from '../lib/router'
 import { usePro } from '../state/pro'
 import { useToast } from '../state/toast'
 import { audio } from '../lib/audio'
-import { purchaseToast } from '../lib/aprilfools'
+import { purchaseToast, useShownBalance } from '../lib/aprilfools'
 import { money } from '../data/pro'
 
 const QUICK = [500, 1000, 2500]
@@ -14,6 +14,7 @@ const QUICK = [500, 1000, 2500]
 /** Header balance chip → popover with your card and one-tap top-ups. */
 export function WalletMenu() {
   const { wallet, card, topUp } = usePro()
+  const shownWallet = useShownBalance(wallet)
   const toast = useToast()
   const { path } = useRoute()
   const [open, setOpen] = useState(false)
@@ -37,7 +38,7 @@ export function WalletMenu() {
     try {
       await topUp(cents)
       audio.sfx('buy')
-      purchaseToast(toast, { title: `Added ${money(cents)}`, text: 'Simulated top-up.' })
+      purchaseToast(toast, { title: `Added ${money(cents)}`, text: 'Simulated top-up.' }, wallet)
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not add money.')
     } finally {
@@ -51,10 +52,10 @@ export function WalletMenu() {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={`Wallet and card, balance ${money(wallet)}`}
+        aria-label={`Wallet and card, balance ${money(shownWallet)}`}
         className="flex items-center gap-2 rounded-full border border-line bg-fg/5 py-1.5 pl-2.5 pr-3 text-sm font-medium hover:border-fg/30"
       >
-        <Wallet size={16} /> <span className="hidden sm:inline">{money(wallet)}</span>
+        <Wallet size={16} /> <span className="hidden sm:inline">{money(shownWallet)}</span>
       </button>
       <AnimatePresence>
         {open && (
@@ -67,7 +68,7 @@ export function WalletMenu() {
             className="surface absolute right-0 top-full z-[75] mt-2 w-[min(22rem,calc(100vw-2rem))] !bg-bg2 p-4 shadow-2xl"
             style={{ borderRadius: '1.5rem' }}
           >
-            <CardVisual card={card} balance={wallet} compact />
+            <CardVisual card={card} balance={shownWallet} compact />
             {card ? (
               <>
                 <p className="mb-2 mt-4 text-xs font-semibold uppercase tracking-widest text-muted">Add money</p>

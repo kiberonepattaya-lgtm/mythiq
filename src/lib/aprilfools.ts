@@ -1,10 +1,11 @@
-import { useEffect } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { usePrefs } from '../state/prefs'
 import { useToast } from '../state/toast'
 import { load, save } from './storage'
 
 // April Fools mode. ON automatically on 1 April, or whenever the player switches it on in Settings.
-// Everything here is a harmless joke: it only ever adds a message. It never changes a score, a price, a balance or a purchase.
+// Everything here is a harmless joke. It never changes a score, a price, a balance or a purchase; the only trick is that the
+// wallet DISPLAY can stay frozen for a few seconds after a purchase (the real balance is never touched).
 
 type ToastFn = ReturnType<typeof useToast>
 
@@ -36,6 +37,23 @@ export function AprilFoolsSync(): null {
       save('mythiq:april:v1', { day })
       toast({ kind: 'achievement', title: 'Achievement unlocked: Existing', text: 'You opened a website. Truly, a historic day.' })
     }, 5000)
+    return () => window.clearTimeout(id)
+  }, [on, toast])
+  // random fake pop-ups every 40-80 seconds
+  useEffect(() => {
+    if (!on) return
+    let id = 0
+    const next = () => {
+      id = window.setTimeout(() => {
+        if (!document.hidden) {
+          lastAmbient = pickIndex(AMBIENT.length, lastAmbient)
+          const a = AMBIENT[lastAmbient]
+          toast({ kind: 'info', title: a[0], text: a[1] })
+        }
+        next()
+      }, 40000 + Math.random() * 40000)
+    }
+    next()
     return () => window.clearTimeout(id)
   }, [on, toast])
   useEffect(() => () => { active = false }, [])
@@ -108,9 +126,9 @@ export function pickIndex(len: number, last: number, rnd: () => number = Math.ra
 export function roast(toast: ToastFn, wasCorrect: boolean) {
   if (!active) return
   const now = Date.now()
-  if (now - lastAt < 3500) return
+  if (now - lastAt < 2000) return
   if (wasCorrect) {
-    if (Math.random() > 0.08) return
+    if (Math.random() > 0.2) return
     lastCorrect = pickIndex(CORRECT_ROASTS.length, lastCorrect)
     toast({ kind: 'info', title: CORRECT_ROASTS[lastCorrect] })
   } else {
@@ -122,17 +140,53 @@ export function roast(toast: ToastFn, wasCorrect: boolean) {
 
 /* ------------------------------------ purchases ------------------------------------ */
 
-/**
- * Shows the success toast for a purchase that has ALREADY gone through for real.
- * In April Fools mode it first says nothing was bought, then admits it was.
- */
-export function purchaseToast(toast: ToastFn, real: { title: string; text?: string }) {
-  if (!active) { toast({ kind: 'success', ...real }); return }
-  toast({ kind: 'info', title: 'Uh… you didn’t buy anything.', text: 'Nothing happened. Please move along.' })
-  window.setTimeout(() => {
-    toast({ kind: 'success', title: '…okay fine, you did buy it. Gotcha!', text: [real.title, real.text].filter(Boolean).join(' — ') })
-  }, 2000)
+/* the wallet display can stay frozen for a few seconds after a purchase; the real balance never changes because of it */
+let frozen: number | null = null
+let frozenUntil = 0
+const subs = new Set<() => void>()
+const emit = () => subs.forEach((f) => f())
+function freezeBalance(cents: number, ms: number) {
+  frozen = cents
+  frozenUntil = Date.now() + ms
+  emit()
+  window.setTimeout(() => { if (Date.now() >= frozenUntil) { frozen = null; emit() } }, ms + 60)
 }
+/** the balance to show: the real one, unless a purchase joke is hiding the change for a moment */
+export function useShownBalance(real: number): number {
+  const f = useSyncExternalStore((cb) => { subs.add(cb); return () => { subs.delete(cb) } }, () => frozen)
+  return f ?? real
+}
+
+/**
+ * Shows the success toasts for a purchase that has ALREADY gone through for real.
+ * In April Fools mode: "you didn't buy anything", "okay you did", a charity thank-you, and a joke receipt.
+ * `balanceBefore` keeps the wallet display at the old number for ~15 s.
+ */
+export function purchaseToast(toast: ToastFn, real: { title: string; text?: string }, balanceBefore?: number) {
+  if (!active) { toast({ kind: 'success', ...real }); return }
+  if (balanceBefore !== undefined) freezeBalance(balanceBefore, 15000)
+  toast({ kind: 'info', title: 'Uh… you didn’t buy anything.', text: 'Nothing happened. Please move along.' })
+  window.setTimeout(() => toast({ kind: 'success', title: '…okay fine, you did buy it. Gotcha!', text: [real.title, real.text].filter(Boolean).join(' — ') }), 2000)
+  window.setTimeout(() => toast({ kind: 'achievement', title: 'Thanks for donating to the Make-a-Home charity for home owners!', text: 'Every penny goes to a very nice doorbell. 🏠' }), 4300)
+  window.setTimeout(() => toast({ kind: 'info', title: 'Receipt: 1 × nothing', text: 'Your balance looks the same, so nothing to see here.' }), 6800)
+}
+
+/** random fake pop-ups: [title, text] */
+export const AMBIENT: [string, string][] = [
+  ['Breaking: you are still here.', 'Studies show that is a choice.'],
+  ['Your streak is in danger!', 'Of what? Nobody knows.'],
+  ['Reminder', 'You were wrong about that one fact earlier. We remember.'],
+  ['Congratulations!', 'You are our 1,000,000th visitor. Prize: this message.'],
+  ['Pro tip', 'Reading the question first is a legal move.'],
+  ['Server status', 'All systems fine. The server is judging you quietly.'],
+  ['Your brain called again', 'It wants to talk about your answers.'],
+  ['Update available', 'A newer, slightly less wrong version of you.'],
+  ['Cookie notice', 'We only collect your mistakes.'],
+  ['New message from a fact', '“Please stop ignoring me.”'],
+  ['Achievement unlocked: Scrolling', 'You moved a thing with your finger. Wow.'],
+  ['Weather report', 'Cloudy with a 100% chance of wrong answers.'],
+]
+let lastAmbient = -1
 
 /** Fake "loading" lines for the home page. */
 export const LOADING_LINES = [

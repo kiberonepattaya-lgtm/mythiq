@@ -19,6 +19,7 @@ import { openUpsell } from '../components/Ads'
 import { TodayQuests } from '../components/QuestParts'
 import { Link, useRoute } from '../lib/router'
 import { dailyStreak } from '../lib/daily'
+import { useShownBalance } from '../lib/aprilfools'
 import { download } from '../lib/exportData'
 import { normalize } from '../lib/text'
 import { useAuth } from '../state/auth'
@@ -190,6 +191,7 @@ export default function Cabinet() {
   const toast = useToast()
   const auth = useAuth()
   const pro = usePro()
+  const shownWallet = useShownBalance(pro.wallet)
   const { isPro } = pro
   const { level, xp, next, pct } = useLevel()
   const { effective } = useIdentity()
@@ -264,7 +266,7 @@ export default function Cabinet() {
               <Stat icon={Sparkles} label={`Level · ${next - xp} XP to ${level + 1}`} i={0}><CountUp value={level} /></Stat>
               <Stat icon={Target} label="Total XP" i={1}><CountUp value={xp} /></Stat>
               <Stat icon={Flame} label="Daily streak" i={2}><CountUp value={streak} /></Stat>
-              <Stat icon={WalletIcon} label="Wallet (play money)" i={3}><CountUp value={pro.wallet} format={money} /></Stat>
+              <Stat icon={WalletIcon} label="Wallet (play money)" i={3}><CountUp value={shownWallet} format={money} /></Stat>
             </div>
             <ProgressBar value={pct} className="max-w-xl" />
 
@@ -416,7 +418,7 @@ export default function Cabinet() {
         {tab === 'wallet' && (
           <div className="grid gap-5 lg:grid-cols-2">
             <Panel title="Wallet" action={<span className="text-xs text-muted">Simulated play money</span>}>
-              <p className="font-display text-4xl font-bold"><CountUp value={pro.wallet} format={money} /></p>
+              <p className="font-display text-4xl font-bold"><CountUp value={shownWallet} format={money} /></p>
               <p className="mb-4 mt-1 flex items-center gap-2 text-sm text-muted"><CreditCard size={15} aria-hidden />{pro.card ? `${pro.card.brand} •••• ${pro.card.last4}` : 'No card added yet'}</p>
               <div className="flex flex-wrap gap-2">
                 <LinkButton to="/wallet" size="sm" icon={<WalletIcon size={15} />}>{pro.card ? 'Add or withdraw funds' : 'Add a card'}</LinkButton>

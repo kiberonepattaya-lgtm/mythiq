@@ -5,7 +5,7 @@ import { CardForm } from '../components/Checkout'
 import { CardVisual } from '../components/CardVisual'
 import { MAX_TOPUP, MAX_WALLET, usePro } from '../state/pro'
 import { useToast } from '../state/toast'
-import { purchaseToast } from '../lib/aprilfools'
+import { purchaseToast, useShownBalance } from '../lib/aprilfools'
 import { PLAN_BY_ID, money } from '../data/pro'
 
 const AMOUNTS = [500, 1000, 2500, 10000, 50000, 100000]
@@ -13,6 +13,7 @@ const fmtDate = (ts: number) => new Date(ts).toLocaleString(undefined, { dateSty
 
 export default function Wallet() {
   const pro = usePro()
+  const shownWallet = useShownBalance(pro.wallet)
   const toast = useToast()
   const [amount, setAmount] = useState(1000)
   const [custom, setCustom] = useState('')
@@ -28,7 +29,7 @@ export default function Wallet() {
     try {
       if (dir === 'in') await pro.topUp(cents)
       else await pro.withdraw(cents)
-      if (dir === 'in') purchaseToast(toast, { title: `Added ${money(cents)}`, text: 'Simulated transfer.' })
+      if (dir === 'in') purchaseToast(toast, { title: `Added ${money(cents)}`, text: 'Simulated transfer.' }, pro.wallet)
       else toast({ kind: 'success', title: `Sent ${money(cents)} to your card`, text: 'Simulated transfer.' })
     } catch (x) {
       setErr(x instanceof Error ? x.message : 'Something went wrong.')
@@ -124,7 +125,7 @@ export default function Wallet() {
             <h2 className="mb-4 flex items-center gap-2 font-display text-xl font-bold"><CreditCard size={18} className="text-accent2" /> Test card</h2>
             {pro.card ? (
               <>
-                <CardVisual card={pro.card} balance={pro.wallet} />
+                <CardVisual card={pro.card} balance={shownWallet} />
                 {pro.card.declines && <p className="mt-3 text-xs text-orange">This is the “declining” test card — top-ups will fail.</p>}
                 <Button variant="ghost" size="sm" className="mt-3" onClick={pro.removeCard} icon={<Trash2 size={15} />}>Remove card</Button>
               </>

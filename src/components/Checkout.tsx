@@ -6,7 +6,7 @@ import { usePro } from '../state/pro'
 import { useToast } from '../state/toast'
 import { Link } from '../lib/router'
 import { audio } from '../lib/audio'
-import { purchaseToast } from '../lib/aprilfools'
+import { purchaseToast, useShownBalance } from '../lib/aprilfools'
 import { PLAN_BY_ID, TEST_CARDS, formatCardInput, money, type PlanId } from '../data/pro'
 
 const field = 'w-full rounded-xl border border-line bg-fg/5 px-4 py-2.5 text-sm outline-none focus:border-accent'
@@ -95,6 +95,7 @@ export function CheckoutModal({ planId, onClose }: { planId: PlanId | null; onCl
     return () => window.removeEventListener('keydown', on)
   }, [planId, busy, onClose])
 
+  const shownWallet = useShownBalance(wallet)
   const need = plan ? Math.max(0, plan.price - wallet) : 0
   const topAmt = Math.max(100, Math.ceil(need / 100) * 100)
 
@@ -107,7 +108,7 @@ export function CheckoutModal({ planId, onClose }: { planId: PlanId | null; onCl
       await subscribe(plan.id)
       setDone(true)
       audio.sfx('buy')
-      purchaseToast(toast, { title: `Welcome to Pro (${plan.name})`, text: 'Ads are off and every Pro feature is unlocked.' })
+      purchaseToast(toast, { title: `Welcome to Pro (${plan.name})`, text: 'Ads are off and every Pro feature is unlocked.' }, wallet)
     } catch (x) {
       setErr(x instanceof Error ? x.message : 'Payment failed.')
     } finally {
@@ -145,7 +146,7 @@ export function CheckoutModal({ planId, onClose }: { planId: PlanId | null; onCl
                 <div className="mb-5 rounded-2xl border border-line p-4">
                   <div className="flex items-baseline justify-between"><span className="font-display font-semibold">MYTHIQ Pro · {plan.name}</span><span className="font-display text-xl font-bold">{money(plan.price)}</span></div>
                   <p className="mt-1 text-xs text-muted">{plan.days === null ? 'One-time payment, yours forever.' : `Renews every ${plan.period} — cancel anytime from your wallet.`}</p>
-                  <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-sm"><span className="flex items-center gap-1.5 text-muted"><Wallet size={14} /> Wallet balance</span><span className="font-medium">{money(wallet)}</span></div>
+                  <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-sm"><span className="flex items-center gap-1.5 text-muted"><Wallet size={14} /> Wallet balance</span><span className="font-medium">{money(shownWallet)}</span></div>
                 </div>
 
                 {!card && need > 0 ? (
