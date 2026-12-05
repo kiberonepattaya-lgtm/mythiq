@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { load, save } from '../lib/storage'
 import { mix, onColor, normalizeHex } from '../lib/color'
+import { FONT_BY_ID, FONT_SCALE_MAX, FONT_SCALE_MIN, loadFont } from '../data/fonts'
 import { CHRISTMAS_ACCENT, DEFAULT_ACCENT, HALLOWEEN_ACCENT, PRESETS, SCENE_BY_ID, activeTheme, shellOf, type SceneId } from '../data/themes'
 import { audio, type MusicStyle } from '../lib/audio'
 
@@ -39,6 +40,10 @@ export interface Prefs {
   scares: Scares
   /** April Fools jokes: null = automatic (on only on 1 April), true / false = the player's choice */
   aprilFools: boolean | null
+  /** font choice id (data/fonts.ts), text size multiplier and italic switch */
+  font: string
+  fontScale: number
+  fontItalic: boolean
 }
 
 const DEFAULTS: Prefs = {
@@ -64,6 +69,9 @@ const DEFAULTS: Prefs = {
   fx: FX_ON,
   scares: 'off',
   aprilFools: null,
+  font: 'default',
+  fontScale: 1,
+  fontItalic: false,
 }
 
 interface PrefsApi {
@@ -89,6 +97,9 @@ interface PrefsApi {
   setFx: (k: FxKey, on: boolean) => void
   setScares: (v: Scares) => void
   setAprilFools: (on: boolean) => void
+  setFont: (id: string) => void
+  setFontScale: (n: number) => void
+  setFontItalic: (on: boolean) => void
   resetTheme: () => void
 }
 
@@ -111,6 +122,18 @@ function applyTheme(p: Prefs) {
   else delete root.dataset.focus
   if (p.focus) root.dataset.focus = 'on'
   else delete root.dataset.focus
+  // fonts and text size
+  const fc = FONT_BY_ID[p.font] ?? FONT_BY_ID.default
+  if (fc.id === 'default') {
+    root.style.removeProperty('--font-sans'); root.style.removeProperty('--font-display'); root.style.removeProperty('--font-serif')
+  } else {
+    loadFont(fc)
+    root.style.setProperty('--font-sans', fc.sans); root.style.setProperty('--font-display', fc.display); root.style.setProperty('--font-serif', fc.serif)
+  }
+  const sc = Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, Number(p.fontScale) || 1))
+  root.style.fontSize = sc === 1 ? '' : `${Math.round(sc * 100)}%`
+  if (p.fontItalic) root.dataset.fontstyle = 'italic'
+  else delete root.dataset.fontstyle
   root.dataset.mode = dark ? 'dark' : 'light'
   if (p.halloween) root.dataset.halloween = 'true'
   else delete root.dataset.halloween
@@ -155,6 +178,9 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const dismissChristmasPrompt = useCallback(() => setPrefs((p) => ({ ...p, christmasPromptDismissed: true })), [])
   const setFx = useCallback((k: FxKey, on: boolean) => setPrefs((p) => ({ ...p, fx: { ...p.fx, [k]: on } })), [])
   const setScares = useCallback((scares: Scares) => setPrefs((p) => ({ ...p, scares })), [])
+  const setFont = useCallback((font: string) => setPrefs((p) => ({ ...p, font })), [])
+  const setFontScale = useCallback((fontScale: number) => setPrefs((p) => ({ ...p, fontScale })), [])
+  const setFontItalic = useCallback((fontItalic: boolean) => setPrefs((p) => ({ ...p, fontItalic })), [])
   const setAprilFools = useCallback((aprilFools: boolean) => setPrefs((p) => ({ ...p, aprilFools })), [])
   const setFocus = useCallback((focus: boolean) => setPrefs((p) => ({ ...p, focus })), [])
   // turning a sound back on by hand also ends "Mute all"
@@ -186,8 +212,8 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const resetTheme = useCallback(() => setPrefs((p) => ({ ...DEFAULTS, halloweenPromptDismissed: true, christmasPromptDismissed: p.christmasPromptDismissed, sfx: p.sfx, music: p.music, volume: p.volume, musicVolume: p.musicVolume, sfxVolume: p.sfxVolume, hover: p.hover, pauseHidden: p.pauseHidden, musicStyle: p.musicStyle, muted: p.muted, mutedWas: p.mutedWas, focus: p.focus, fx: p.fx, scares: p.scares, aprilFools: p.aprilFools, scene: 'default' })), [])
 
   const api = useMemo(
-    () => ({ prefs, setMode, setHalloween, setAccent, setPreset, dismissHalloweenPrompt, setChristmas, setScene, dismissChristmasPrompt, setSfx, setMusic, setVolume, setMusicVolume, setSfxVolume, setHover, setPauseHidden, setMusicStyle, setMuted, setFocus, setFx, setScares, setAprilFools, resetTheme }),
-    [prefs, setMode, setHalloween, setAccent, setPreset, dismissHalloweenPrompt, setChristmas, setScene, dismissChristmasPrompt, setSfx, setMusic, setVolume, setMusicVolume, setSfxVolume, setHover, setPauseHidden, setMusicStyle, setMuted, setFocus, setFx, setScares, setAprilFools, resetTheme],
+    () => ({ prefs, setMode, setHalloween, setAccent, setPreset, dismissHalloweenPrompt, setChristmas, setScene, dismissChristmasPrompt, setSfx, setMusic, setVolume, setMusicVolume, setSfxVolume, setHover, setPauseHidden, setMusicStyle, setMuted, setFocus, setFx, setScares, setAprilFools, setFont, setFontScale, setFontItalic, resetTheme }),
+    [prefs, setMode, setHalloween, setAccent, setPreset, dismissHalloweenPrompt, setChristmas, setScene, dismissChristmasPrompt, setSfx, setMusic, setVolume, setMusicVolume, setSfxVolume, setHover, setPauseHidden, setMusicStyle, setMuted, setFocus, setFx, setScares, setAprilFools, setFont, setFontScale, setFontItalic, resetTheme],
   )
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>
 }

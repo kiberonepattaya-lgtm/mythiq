@@ -8,6 +8,7 @@ import { openUpsell } from './Ads'
 import { audio } from '../lib/audio'
 import { NowPlaying } from './NowPlaying'
 import { PRESETS, SCENES } from '../data/themes'
+import { FONTS, FONT_SCALE_MAX, FONT_SCALE_MIN } from '../data/fonts'
 import { PREMIUM_PRESETS } from '../data/pro'
 import { normalizeHex } from '../lib/color'
 import { aprilActive } from '../lib/aprilfools'
@@ -85,7 +86,7 @@ function VolumeRow({ label, value, onChange, onPreview }: { label: string; value
 }
 
 export function ThemePanel({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { prefs, setMode, setHalloween, setAccent, setPreset, resetTheme, setChristmas, setScene, setSfx, setMusic, setVolume, setMusicVolume, setSfxVolume, setHover, setPauseHidden, setMusicStyle, setMuted, setFocus, setFx, setScares, setAprilFools } = usePrefs()
+  const { prefs, setFont, setFontScale, setFontItalic, setMode, setHalloween, setAccent, setPreset, resetTheme, setChristmas, setScene, setSfx, setMusic, setVolume, setMusicVolume, setSfxVolume, setHover, setPauseHidden, setMusicStyle, setMuted, setFocus, setFx, setScares, setAprilFools } = usePrefs()
   const dispatch = useDispatch()
   const aprilOn = aprilActive(prefs.aprilFools, false)
   const { isPro } = usePro()
@@ -200,6 +201,28 @@ export function ThemePanel({ open, onClose }: { open: boolean; onClose: () => vo
                     </div>
                   </Group>
 
+                  <Group title="Fonts & text size" hint="Change how every word on the site looks. Saved on this device.">
+                    <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Font">
+                      {FONTS.map((f) => {
+                        const active = prefs.font === f.id
+                        return (
+                          <button key={f.id} role="radio" aria-checked={active} onClick={() => setFont(f.id)}
+                            className={`rounded-2xl border px-3 py-2.5 text-left transition-colors ${active ? 'border-accent bg-accent/15' : 'border-line hover:border-fg/30'}`}>
+                            <span className="block truncate text-base leading-tight" style={{ fontFamily: f.display }}>{f.label}</span>
+                            <span className="block truncate text-xs text-muted" style={{ fontFamily: f.sans }}>Reality is stranger</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <label className="mt-4 block text-sm font-semibold">
+                      <span className="flex items-center justify-between"><span>Text size</span><span className="font-mono text-xs text-muted">{Math.round(prefs.fontScale * 100)}%</span></span>
+                      <input type="range" min={FONT_SCALE_MIN} max={FONT_SCALE_MAX} step={0.05} value={prefs.fontScale} onChange={(e) => setFontScale(Number(e.target.value))} aria-label="Text size" className="mt-2 w-full accent-[var(--accent)]" />
+                    </label>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button onClick={() => setFontItalic(!prefs.fontItalic)} aria-pressed={prefs.fontItalic} className={`rounded-full border px-4 py-1.5 text-sm italic transition-colors ${prefs.fontItalic ? 'border-accent bg-accent/15' : 'border-line hover:border-fg/30'}`}>Italic</button>
+                      <button onClick={() => { setFont('default'); setFontScale(1); setFontItalic(false) }} className="rounded-full border border-line px-4 py-1.5 text-sm hover:border-fg/30">Reset text</button>
+                    </div>
+                  </Group>
                   <Group title="Accent color">
                     <p className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-muted/80">Presets</p>
                     <div className="grid grid-cols-4 gap-3">
