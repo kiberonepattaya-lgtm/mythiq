@@ -11,6 +11,7 @@ import {
 import { getPlan } from './f1ai'
 import type { F1Session, RaceCar } from './f1race'
 import { WHEEL_R, buildCar, poseCar, type CarModel } from './car3d'
+import { ghostify } from './ghost'
 import {
   Particles, blobTexture, boxAt, canvas2d, closeLayer, makeSky, merge, noiseTexture, paint, puffTexture, renderTwoPass,
   rng, textTexture, texture, type Quality,
@@ -235,6 +236,8 @@ export interface F1View {
   camera: THREE.PerspectiveCamera
   setQuality(q: Quality): void
   update(s: F1Session, dt: number, cam: number, calm: boolean): void
+  /** show the ghost car at a sim position (x, y, heading), or hide it with null */
+  setGhost(p: number[] | null): void
   render(r: THREE.WebGLRenderer): void
   dispose(): void
 }
@@ -707,6 +710,22 @@ export function createF1View(s: F1Session, q0: Quality): F1View {
     return { model, blob, spin: 0, skid: new Float32Array(8), skidOn: new Uint8Array(4), compound: c.f1.compound }
   })
 
+  /* ---------- ghost car (best lap replay) ---------- */
+  const ghost = buildCar('#7fe9ff', '#ffffff', 0, 'medium', 0)
+  ghostify(ghost.root)
+  ghost.root.visible = false
+  scene.add(ghost.root)
+  let ghostSpin = 0
+  function setGhost(p: number[] | null) {
+    if (!p) { ghost.root.visible = false; return }
+    ghost.root.visible = true
+    ghost.root.position.set(p[0] * M, 0, p[1] * M)
+    ghost.root.rotation.set(0, 0, 0)
+    ghost.root.rotateY(-p[2])
+    ghostSpin -= 0.5
+    poseCar(ghost, ghostSpin, 0, 0, 0, false)
+  }
+
   /* ---------- skid marks + smoke ---------- */
   const SKID_MAX = 1400
   const skidGeo = new THREE.PlaneGeometry(1, 1)
@@ -907,7 +926,7 @@ export function createF1View(s: F1Session, q0: Quality): F1View {
 
   // pre-compile on the first frame is enough; keep the compound colours referenced for tree-shaking clarity
   void COMPOUND
-  return { scene, camera, setQuality, update, render, dispose }
+  return { scene, camera, setQuality, update, setGhost, render, dispose }
 }
 
 /** merge planes that keep their uv (crowd rows) */

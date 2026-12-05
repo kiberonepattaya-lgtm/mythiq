@@ -9,6 +9,8 @@ import { shuffle } from '../lib/random'
 import { Burst } from '../components/Burst'
 import { Button, Eyebrow, Page } from '../components/ui'
 import { useDispatch, useProgress } from '../state/progress'
+import { roast } from '../lib/aprilfools'
+import { useToast } from '../state/toast'
 
 const KINDS: MysteryKind[] = ['Animal', 'Historical event', 'Scientific discovery', 'Famous place', 'Object', 'Natural phenomenon']
 const KIND_HUE: Record<MysteryKind, string> = {
@@ -19,6 +21,7 @@ const KIND_HUE: Record<MysteryKind, string> = {
 function Case({ item }: { item: MysteryItem }) {
   const nav = useNavigate()
   const dispatch = useDispatch()
+  const toast = useToast()
   const { stats } = useProgress()
   const [shown, setShown] = useState(1)
   const [guess, setGuess] = useState('')
@@ -37,6 +40,7 @@ function Case({ item }: { item: MysteryItem }) {
       setOutcome('solved')
       dispatch({ t: 'mystery', id: item.id, xp: points })
     } else {
+      roast(toast, false)
       setWrong((w) => (w.includes(guess.trim()) ? w : [...w, guess.trim()]))
       setShake((s) => s + 1)
     }

@@ -9,6 +9,7 @@ import { ProProvider } from './state/pro'
 import { ReferralWatcher } from './state/referral'
 import { QuestsProvider } from './state/quests'
 import { Layout } from './components/Layout'
+import { AprilFoolsSync } from './lib/aprilfools'
 import { EmptyState, LinkButton, Page, PageLoader } from './components/ui'
 import Home from './pages/Home'
 import { Compass } from 'lucide-react'
@@ -95,6 +96,7 @@ export default function App() {
             <ProProvider>
               <ProgressProvider>
                 <ReferralWatcher />
+                <AprilFoolsSync />
                 <QuestsProvider>
                   <RouterProvider>
                     <Layout>

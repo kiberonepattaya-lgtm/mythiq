@@ -6,6 +6,7 @@ import { Link, useRoute } from '../lib/router'
 import { usePro } from '../state/pro'
 import { useToast } from '../state/toast'
 import { audio } from '../lib/audio'
+import { purchaseToast } from '../lib/aprilfools'
 import { money } from '../data/pro'
 
 const QUICK = [500, 1000, 2500]
@@ -36,7 +37,7 @@ export function WalletMenu() {
     try {
       await topUp(cents)
       audio.sfx('buy')
-      toast({ kind: 'success', title: `Added ${money(cents)}`, text: 'Simulated top-up.' })
+      purchaseToast(toast, { title: `Added ${money(cents)}`, text: 'Simulated top-up.' })
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not add money.')
     } finally {

@@ -8,17 +8,20 @@ import { createF1Hud } from './f1hud'
 import { QUALITY, type QualityName } from './gfx'
 import { createGameSound, type GameSound } from './hum'
 import { FpsMeter, ramp, type FrameInput, type Mode, type RunnerHost } from './runner'
+import { GhostPlayer, GhostRecorder, loadGhost, saveGhost } from './ghost'
+import { speedLines } from './speedfx'
 
-export interface F1Setup { mode: F1Mode; laps: number; compound: Compound; opponents: number }
+export interface F1Setup { mode: F1Mode; laps: number; compound: Compound; opponents: number; seed?: number }
 export interface F1Events {
-  lap(lapSec: number): void
+  /** `ghost` is true when this lap is saved as the new best-lap ghost */
+  lap(lapSec: number, ghost: boolean): void
   finish(r: { position: number; time: number; bestLap: number; cars: number }): void
 }
 
 export function makeF1Mode(host: RunnerHost, setup: F1Setup, ev: F1Events) {
   return (q0: QualityName): Mode => {
     let q = q0
-    const s = createSession({ mode: setup.mode, laps: setup.laps, compound: setup.compound, opponents: setup.opponents })
+    const s = createSession({ mode: setup.mode, laps: setup.laps, compound: setup.compound, opponents: setup.opponents, seed: setup.seed })
     const view = createF1View(s, QUALITY[q])
     const hud = createF1Hud(s.circuit)
     const fps = new FpsMeter()
@@ -28,6 +31,11 @@ export function makeF1Mode(host: RunnerHost, setup: F1Setup, ev: F1Events) {
     let lastNote = 0
     let finished = false
     let drsPulse = 0
+    // ghost of the best lap: record every lap, keep the fastest, replay it as a see-through car
+    const rec = new GhostRecorder(3)
+    const stored = loadGhost('f1lap')
+    const player = stored && stored.stride === 3 ? new GhostPlayer(stored) : null
+    let recStart = -2
     let boxPulse = false
     const inp: PlayerInput = { steer: 0, throttle: 0, boost: false, cycle: false, box: false }
     let gas = 0
@@ -49,6 +57,7 @@ export function makeF1Mode(host: RunnerHost, setup: F1Setup, ev: F1Events) {
       let g = gas
       let b = brake
       let st = (right ? 1 : 0) - (left ? 1 : 0)
+      if (Math.abs(t.tilt) > 0.04) st = t.tilt
       if (p) {
         if (Math.abs(p.steer) > 0.01) st = p.steer
         if (p.gas > 0.02 || p.brake > 0.02) { g = p.gas; b = p.brake }
@@ -63,12 +72,24 @@ export function makeF1Mode(host: RunnerHost, setup: F1Setup, ev: F1Events) {
       if (i.pressed.has('KeyC')) cam = (cam + 1) % F1_CAMS.length
       stepSession(s, dt, inp)
 
-      if (s.lapEv & 1) { hud.lap(s); ev.lap(s.cars[0].f1.lastLap) }
+      const me = s.cars[0]
+      let saved = false
+      if (s.lapEv & 1) {
+        hud.lap(s)
+        const lap = me.f1.lastLap
+        saved = saveGhost('f1lap', Math.round(lap * 1000), rec)
+        ev.lap(lap, saved)
+      }
       s.lapEv = 0
+      if (me.f1.lapStart !== recStart) { recStart = me.f1.lapStart; rec.reset() }
+      if (me.f1.lapStart >= 0 && s.phase === 'racing') {
+        const lt = s.time - me.f1.lapStart
+        rec.push(lt, me.x, me.y, me.heading)
+        view.setGhost(player ? player.at(lt, [2]) : null)
+      } else view.setGhost(null)
       if (s.noteEv !== lastNote) { lastNote = s.noteEv; host.announce(s.note) }
       if (s.phase === 'done' && !finished) {
         finished = true
-        const me = s.cars[0]
         ev.finish({ position: s.result, time: me.finishTime, bestLap: me.f1.bestLap, cars: s.cars.length })
       }
     }
@@ -77,6 +98,7 @@ export function makeF1Mode(host: RunnerHost, setup: F1Setup, ev: F1Events) {
       fps.tick(dt)
       view.update(s, dt, cam, host.calm)
       view.render(r)
+      if (!host.calm) speedLines(ctx, w, h, (Math.abs(s.cars[0].f1.u) * 3.6 - 190) / 130, s.clock)
       hud.draw(ctx, s, w, h, dpr, { calm: host.calm, lift: host.touchLift * dpr, cam: F1_CAMS[cam], quality: q, fps: fps.fps, voice: host.voiceLine() })
     }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { CircleDot, Flag, Gauge, Keyboard, Mic, MicOff, MonitorCog, Pause, Plane, Play, PlaneLanding, RotateCcw, Timer, Trophy, Users, Volume2, VolumeX, X } from 'lucide-react'
+import { CalendarDays, CircleDot, Flag, Flame, Gauge, Ghost, Keyboard, Medal, Mic, MicOff, MonitorCog, Pause, Plane, Play, PlaneLanding, RotateCcw, Share2, Smartphone, Timer, Trophy, Users, Volume2, VolumeX, X } from 'lucide-react'
 import { Button, Chip, Eyebrow, Page } from '../components/ui'
 import { useRoute } from '../lib/router'
 import { usePrefs } from '../state/prefs'
@@ -16,6 +16,10 @@ import { makeTouch, startRunner, type Runner, type TouchState } from '../game/ru
 import { makeF1Mode } from '../game/f1mode'
 import { makePlaneMode } from '../game/planemode'
 import { useVoice } from '../lib/useVoice'
+import { useAuth } from '../state/auth'
+import { seededFor, todayKey, dayDiff } from '../lib/random'
+import { shareText } from '../lib/share'
+import { ghostMs } from '../game/ghost'
 import { matchCommand, type VoiceCommand } from '../lib/voice'
 
 /* ------------------------------------ settings & saved data ------------------------------------ */
@@ -70,15 +74,64 @@ function readSaved(): Saved {
 function fromQuery(q: URLSearchParams, base: Setup): Setup {
   const mode = q.get('mode')
   const vehicle = asVehicle(q.get('v1') ?? q.get('vehicle'), base.vehicle)
+  const laps = Number(q.get('laps'))
   return cleanSetup({
     ...base,
     vehicle,
     mode: mode === 'free' || mode === 'race' || mode === 'landing' ? mode : base.mode,
+    f1Laps: F1_LAPS.includes(laps) ? laps : base.f1Laps,
   })
 }
 
 const dayKey = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}` }
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`
+
+/* ------------------------------------ daily challenge, medals, friend challenges ------------------------------------ */
+
+const DAILY_STORE = 'mythiq:game:daily:v1'
+const DAILY_XP = 15
+interface DailySaved { last: string; streak: number; best: number }
+interface Daily { day: string; setup: Setup; seed: number; label: string }
+
+/** the same challenge for everyone on a given date: vehicle, mode, tyres, rivals and wind come from the date */
+function dailyOf(day = todayKey()): Daily {
+  const r = seededFor(day, 'fly-drive')
+  const plane = r() < 0.5
+  const comp = (['soft', 'medium', 'hard'] as Compound[])[Math.floor(r() * 3)]
+  const opp = [3, 5, 7][Math.floor(r() * 3)]
+  const planeMode: Mode = r() < 0.5 ? 'race' : 'landing'
+  const seed = 0.05 + r() * 0.9
+  const setup: Setup = plane
+    ? { vehicle: 'plane', mode: planeMode, f1Laps: 5, compound: 'medium', opponents: 5, quality: 'auto' }
+    : { vehicle: 'f1', mode: 'race', f1Laps: 3, compound: comp, opponents: opp, quality: 'auto' }
+  const label = plane ? (planeMode === 'race' ? 'Ring race' : 'Landing challenge') : `3-lap Grand Prix on ${COMPOUND[comp].label.toLowerCase()} tyres vs ${opp} rivals`
+  return { day, setup, seed, label }
+}
+
+function readDaily(): DailySaved {
+  const d = load<DailySaved>(DAILY_STORE, { last: '', streak: 0, best: 0 })
+  return { last: typeof d.last === 'string' ? d.last : '', streak: Number(d.streak) || 0, best: Number(d.best) || 0 }
+}
+/** the streak as shown: it is broken if you did not play yesterday or today */
+function liveStreak(d: DailySaved): number {
+  if (!d.last) return 0
+  const gap = dayDiff(d.last, todayKey())
+  return gap <= 1 ? d.streak : 0
+}
+
+type MedalKind = 'gold' | 'silver' | 'bronze'
+const MEDAL_COLOR: Record<MedalKind, string> = { gold: '#f5c542', silver: '#c3cad6', bronze: '#cd7f32' }
+function timedMedal(isBest: boolean, ms: number, prev: number | undefined): MedalKind {
+  if (isBest) return 'gold'
+  return prev !== undefined && ms <= prev * 1.05 ? 'silver' : 'bronze'
+}
+
+interface Challenge { beat: number; by: string }
+function readChallenge(q: URLSearchParams): Challenge | null {
+  const beat = Number(q.get('beat'))
+  if (!(beat > 0 && beat < 3_600_000)) return null
+  return { beat, by: (q.get('by') ?? '').replace(/[^\w .-]/g, '').slice(0, 20) || 'A friend' }
+}
 
 /* ------------------------------------ page ------------------------------------ */
 
@@ -88,7 +141,9 @@ export default function Game() {
   const [setup, setSetup] = useState<Setup>(() => fromQuery(query, readSaved().setup))
   const [playing, setPlaying] = useState(false)
   const [run, setRun] = useState(0)
+  const [daily, setDaily] = useState<Daily | null>(null)
   const first = useRef(true)
+  const challenge = useMemo(() => readChallenge(query), [qs]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (first.current) { first.current = false; return }
@@ -101,11 +156,27 @@ export default function Game() {
     setRun((r) => r + 1)
     setPlaying(true)
   }
+  const startDaily = () => {
+    const d = dailyOf()
+    const s = cleanSetup({ ...d.setup, quality: setup.quality })
+    setSetup(s)
+    setDaily(d)
+    save(STORE, { ...readSaved(), setup: s })
+    setRun((r) => r + 1)
+    setPlaying(true)
+  }
+  const changeSetup = (s: Setup) => { setSetup(s); setDaily(null) }
+  const switchTo = (vehicle: Vehicle) => {
+    const s = cleanSetup({ ...setup, vehicle, mode: vehicle === 'f1' && setup.mode === 'landing' ? 'race' : setup.mode })
+    setSetup(s); setDaily(null)
+    save(STORE, { ...readSaved(), setup: s })
+    setRun((r) => r + 1)
+  }
   const updateSetup = useCallback((s: Setup) => { setSetup(s); save(STORE, { ...readSaved(), setup: s }) }, [])
 
   let body: ReactNode
-  if (!playing) body = <Lobby setup={setup} setSetup={setSetup} onStart={start} />
-  else body = <Session key={run} setup={setup} onSetup={updateSetup} onExit={() => setPlaying(false)} onAgain={() => setRun((r) => r + 1)} />
+  if (!playing) body = <Lobby setup={setup} setSetup={changeSetup} onStart={start} onDaily={startDaily} challenge={challenge} />
+  else body = <Session key={run} setup={setup} daily={daily} challenge={challenge} onSetup={updateSetup} onExit={() => setPlaying(false)} onAgain={() => setRun((r) => r + 1)} onSwitch={switchTo} />
   return <Page>{body}</Page>
 }
 
@@ -143,8 +214,51 @@ function KeyHelp({ vehicle }: { vehicle: Vehicle }) {
   )
 }
 
-function Lobby({ setup, setSetup, onStart }: { setup: Setup; setSetup: (s: Setup) => void; onStart: () => void }) {
+const VOICE_LOBBY: VoiceCommand[] = [
+  { id: 'start', phrases: ['start', 'play', 'go', 'start game', 'lets go', 'begin', 'start race', 'start flying', 'start the game'] },
+  { id: 'daily', phrases: ['daily', 'daily challenge', 'todays challenge', 'play daily', 'challenge'] },
+  { id: 'f1', phrases: ['formula one', 'formula 1', 'f1', 'f one', 'race car', 'car'] },
+  { id: 'plane', phrases: ['plane', 'airplane', 'aeroplane', 'aircraft', 'fly', 'light aircraft'] },
+  { id: 'race', phrases: ['race', 'grand prix', 'ring race', 'rings'] },
+  { id: 'free', phrases: ['practice', 'free flight', 'free', 'free practice'] },
+  { id: 'landing', phrases: ['landing', 'landing challenge', 'land'] },
+  { id: 'soft', phrases: ['soft', 'softs', 'soft tyres', 'soft tires'] },
+  { id: 'medium', phrases: ['medium', 'mediums', 'medium tyres', 'medium tires'] },
+  { id: 'hard', phrases: ['hard', 'hards', 'hard tyres', 'hard tires'] },
+]
+
+function Lobby({ setup, setSetup, onStart, onDaily, challenge }: { setup: Setup; setSetup: (s: Setup) => void; onStart: () => void; onDaily: () => void; challenge: Challenge | null }) {
   const best = useMemo(() => readSaved().best, [])
+  const daily = useMemo(() => dailyOf(), [])
+  const dsaved = useMemo(readDaily, [])
+  const streak = liveStreak(dsaved)
+  const doneToday = dsaved.last === daily.day
+  const hasGhost = useMemo(() => ghostMs(setup.vehicle === 'f1' ? 'f1lap' : 'plane:ring') !== null, [setup.vehicle])
+  const [heard, setHeard] = useState('')
+  const onLobbyHeard = (text: string, alts: string[]) => {
+    let m = null
+    for (const t of [text, ...alts]) { m = matchCommand(t, VOICE_LOBBY); if (m) break }
+    if (!m) { setHeard(`“${text}” is not a command`); return }
+    setHeard(`Heard: ${m.id === 'f1' ? 'Formula 1' : m.id}`)
+    const id = m.id
+    if (id === 'start') onStart()
+    else if (id === 'daily') onDaily()
+    else if (id === 'f1') set({ vehicle: 'f1', mode: setup.mode === 'landing' ? 'race' : setup.mode })
+    else if (id === 'plane') set({ vehicle: 'plane' })
+    else if (id === 'race' || id === 'free') set({ mode: id })
+    else if (id === 'landing') set({ vehicle: 'plane', mode: 'landing' })
+    else if (id === 'soft' || id === 'medium' || id === 'hard') set({ vehicle: 'f1', compound: id })
+  }
+  const lobbyVoice = useVoice({ continuous: true, onFinal: onLobbyHeard })
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
+      if (e.code === 'KeyV' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { lobbyVoice.toggle(); e.preventDefault() }
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [lobbyVoice.toggle]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (p: Partial<Setup>) => setSetup(cleanSetup({ ...setup, ...p }))
   const f1 = setup.vehicle === 'f1'
   const race = setup.mode === 'race'
@@ -157,6 +271,21 @@ function Lobby({ setup, setSetup, onStart }: { setup: Setup; setSetup: (s: Setup
         <h1 className="display-l">Fly <span className="text-gradient">&amp;</span> Drive <span className="text-muted">3D</span></h1>
         <p className="mt-3 max-w-2xl text-muted">A full simulation in 3D. Race a Formula 1 car against computer drivers with tyre temperatures and wear, fuel, brakes, DRS and pit stops, or fly a light aircraft over an island with real lift, stalls, wind and clouds. Planes take off from and land on the runway, and they can crash.</p>
       </div>
+
+      {challenge && (
+        <div className="surface mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-accent/40 p-4" role="note">
+          <Flame size={20} className="shrink-0 text-orange" aria-hidden />
+          <p className="text-sm"><b>{challenge.by}</b> challenges you to beat <b>{fmtTime(challenge.beat / 1000)}</b>. Pick the same race and go!</p>
+        </div>
+      )}
+      <section className="surface mb-4 flex flex-wrap items-center gap-4 rounded-2xl p-4" aria-label="Daily challenge">
+        <CalendarDays size={26} className="shrink-0 text-accent2" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <h2 className="font-display text-base font-bold">Daily challenge <span className="font-normal text-muted">· same for everyone today</span></h2>
+          <p className="text-sm text-muted">{daily.label}. {doneToday ? 'Done today, come back tomorrow for a new one.' : `Finish it for +${DAILY_XP} XP.`} <span className="inline-flex items-center gap-1 text-fg"><Flame size={13} className="text-orange" aria-hidden /> {streak} day streak</span></p>
+        </div>
+        <Button variant={doneToday ? 'outline' : 'primary'} onClick={onDaily} icon={<Play size={16} />}>{doneToday ? 'Play again' : 'Play today’s challenge'}</Button>
+      </section>
 
       <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
         <section className="surface rounded-3xl p-6" aria-label="Game setup">
@@ -201,6 +330,9 @@ function Lobby({ setup, setSetup, onStart }: { setup: Setup; setSetup: (s: Setup
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-4">
             <Button size="lg" onClick={onStart} icon={<Play size={18} />}>{startLabel}</Button>
+            {lobbyVoice.supported && (
+              <Button variant={lobbyVoice.listening ? 'primary' : 'outline'} onClick={lobbyVoice.toggle} icon={lobbyVoice.listening ? <Mic size={16} /> : <MicOff size={16} />} aria-pressed={lobbyVoice.listening} title="Say: start, daily challenge, formula one, plane, race, practice, landing, soft / medium / hard (V)">{lobbyVoice.listening ? 'Listening…' : 'Voice'}</Button>
+            )}
             {!f1 && (
               <p className="flex flex-wrap items-center gap-2 text-sm text-muted" aria-label="Best results">
                 <Trophy size={15} className="shrink-0 text-accent2" aria-hidden />
@@ -216,6 +348,9 @@ function Lobby({ setup, setSetup, onStart }: { setup: Setup; setSetup: (s: Setup
               </p>
             )}
           </div>
+          {(lobbyVoice.listening || heard) && <p className="mt-3 text-sm text-muted" role="status">{lobbyVoice.interim ? `Hearing: “${lobbyVoice.interim}”` : heard || 'Listening… say “start” or “formula one”.'}</p>}
+          {lobbyVoice.error && <p className="mt-2 text-sm text-orange" role="alert">{lobbyVoice.error}</p>}
+          {hasGhost && (race || !f1) && <p className="mt-3 flex items-center gap-2 text-sm text-muted"><Ghost size={15} className="text-accent2" aria-hidden /> Your best {f1 ? 'lap' : 'ring-race run'} races you as a see-through cyan {f1 ? 'car' : 'plane'}.</p>}
         </section>
 
         <section className="surface rounded-3xl p-6" aria-label="Controls">
@@ -254,6 +389,10 @@ const VOICE_COMMON: VoiceCommand[] = [
   { id: 'camera', phrases: ['camera', 'change camera', 'next camera', 'switch camera', 'change view', 'next view'] },
   { id: 'cockpit', phrases: ['cockpit', 'cockpit view', 'onboard', 'inside view'] },
   { id: 'chase', phrases: ['chase', 'chase camera', 'chase view', 'outside view'] },
+  { id: 'lobby', phrases: ['lobby', 'main menu', 'menu', 'exit', 'quit', 'leave', 'go back'] },
+  { id: 'help', phrases: ['help', 'controls', 'show controls', 'what are the controls'] },
+  { id: 'switch-plane', phrases: ['switch to plane', 'switch to the plane', 'play plane', 'fly a plane', 'airplane mode'] },
+  { id: 'switch-f1', phrases: ['switch to formula one', 'switch to f1', 'switch to formula 1', 'play formula one', 'play f1', 'car mode'] },
 ]
 const VOICE_F1: VoiceCommand[] = [
   { id: 'pit', phrases: ['pit stop', 'box box', 'box', 'pit', 'pits', 'box this lap', 'pit this lap', 'boxbox', 'books books', 'pitstop'] },
@@ -274,14 +413,14 @@ const VOICE_PLANE: VoiceCommand[] = [
 ]
 const VOICE_LABEL: Record<string, string> = {
   pause: 'Pause', resume: 'Resume', restart: 'Restart', mute: 'Mute', unmute: 'Sound on', camera: 'Next camera', cockpit: 'Cockpit view',
-  chase: 'Chase view', pit: 'Box, box', 'pit-cancel': 'Pit stop cancelled', drs: 'DRS', soft: 'Soft tyres next', medium: 'Medium tyres next',
+  chase: 'Chase view', lobby: 'Back to the lobby', help: 'Controls', 'switch-plane': 'Switching to the plane', 'switch-f1': 'Switching to Formula 1', pit: 'Box, box', 'pit-cancel': 'Pit stop cancelled', drs: 'DRS', soft: 'Soft tyres next', medium: 'Medium tyres next',
   hard: 'Hard tyres next', 'throttle-up': 'Throttle up', 'throttle-down': 'Throttle down', full: 'Full throttle', idle: 'Throttle idle',
   flaps: 'Flaps down one step', 'flaps-up': 'Flaps up one step', brakes: 'Brakes',
 }
 
 /* ------------------------------------ playing ------------------------------------ */
 
-interface Result { title: string; big: string; lines: string[]; xp: number; fail: boolean }
+interface Result { title: string; big: string; lines: string[]; xp: number; fail: boolean; medal?: MedalKind | null; share?: { ms: number; hash: string } }
 
 const HANDLED = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyZ', 'KeyX', 'KeyG', 'KeyT', 'KeyY', 'KeyB', 'KeyC',
@@ -289,7 +428,7 @@ const HANDLED = new Set([
   'NumpadAdd', 'NumpadSubtract', 'Equal', 'Minus',
 ])
 
-function Hold({ field, touch, className = '', children }: { field: keyof TouchState; touch: RefObject<TouchState>; className?: string; children: ReactNode }) {
+function Hold({ field, touch, className = '', children }: { field: Exclude<keyof TouchState, 'tilt'>; touch: RefObject<TouchState>; className?: string; children: ReactNode }) {
   const on = (v: boolean) => { touch.current[field] = v }
   return (
     <div
@@ -306,7 +445,24 @@ function Hold({ field, touch, className = '', children }: { field: keyof TouchSt
   )
 }
 
-function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (s: Setup) => void; onExit: () => void; onAgain: () => void }) {
+/** updates the daily streak when today's challenge is finished; returns the streak and the bonus XP (once a day) */
+function completeDaily(day: string): { streak: number; first: boolean; ms?: number } {
+  const d = readDaily()
+  if (d.last === day) return { streak: d.streak, first: false }
+  const gap = d.last ? dayDiff(d.last, day) : 99
+  const streak = gap === 1 ? d.streak + 1 : 1
+  save(DAILY_STORE, { ...d, last: day, streak })
+  return { streak, first: true }
+}
+
+function challengeLine(ch: Challenge | null, ms: number): string | null {
+  if (!ch) return null
+  const diff = Math.abs(ms - ch.beat) / 1000
+  return ms < ch.beat ? `You beat ${ch.by}'s time by ${diff.toFixed(1)} s!` : `${ch.by} was ${diff.toFixed(1)} s faster. Try again!`
+}
+
+function Session({ setup, daily, challenge, onSetup, onExit, onAgain, onSwitch }: { setup: Setup; daily: Daily | null; challenge: Challenge | null; onSetup: (s: Setup) => void; onExit: () => void; onAgain: () => void; onSwitch: (v: Vehicle) => void }) {
+  const { user } = useAuth()
   const { prefs } = usePrefs()
   const calm = useCalm()
   const dispatch = useDispatch()
@@ -322,6 +478,10 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
   const [failed, setFailed] = useState(false)
   const [help, setHelp] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [caption, setCaption] = useState('')
+  const [tilt, setTilt] = useState(false)
+  const captionT = useRef(0)
+  const userName = user?.username ?? 'A friend'
   const helpRef = useRef(false)
   const touch = useRef<TouchState>(makeTouch())
   const voiceLine = useRef<{ text: string; until: number }>({ text: '', until: 0 })
@@ -369,13 +529,22 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
   const onHeard = (text: string, alts: string[]) => {
     let m = null
     for (const t of [text, ...alts]) { m = matchCommand(t, commands); if (m) break }
-    const show = (line: string) => { voiceLine.current = { text: line, until: performance.now() + 3200 } }
+    const show = (line: string) => {
+      voiceLine.current = { text: line, until: performance.now() + 3200 }
+      setCaption(line)
+      window.clearTimeout(captionT.current)
+      captionT.current = window.setTimeout(() => setCaption(''), 3200)
+    }
     if (!m) { show(`Voice: "${text}" is not a command`); return }
     show(`Voice: ${VOICE_LABEL[m.id] ?? m.id}`)
     setAnnounce(`Voice command: ${VOICE_LABEL[m.id] ?? m.id}.`)
     if (m.id === 'pause') { if (!doneRef.current) setPaused(true) }
     else if (m.id === 'resume') { helpRef.current = false; setHelp(false); setPaused(false) }
     else if (m.id === 'restart') onAgain()
+    else if (m.id === 'lobby') onExit()
+    else if (m.id === 'help') { if (!doneRef.current) toggleHelp() }
+    else if (m.id === 'switch-plane') onSwitch('plane')
+    else if (m.id === 'switch-f1') onSwitch('f1')
     else if (m.id === 'mute') { if (!muted) toggleMute() }
     else if (m.id === 'unmute') { if (muted) toggleMute() }
     else runnerRef.current?.command(m.id)
@@ -383,6 +552,27 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
   const voice = useVoice({ continuous: true, onFinal: onHeard })
   const voiceToggle = useRef(voice.toggle)
   voiceToggle.current = voice.toggle
+
+  // ---- tilt steering (phones and tablets): lean the device left or right
+  const canTilt = isTouch && typeof window !== 'undefined' && 'DeviceOrientationEvent' in window
+  const toggleTilt = async () => {
+    if (tilt) { setTilt(false); return }
+    const DO = window.DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> }
+    try {
+      if (typeof DO.requestPermission === 'function') { const r = await DO.requestPermission(); if (r !== 'granted') return }
+    } catch { return }
+    setTilt(true)
+  }
+  useEffect(() => {
+    if (!tilt) return
+    const on = (e: DeviceOrientationEvent) => {
+      const ang = (screen.orientation?.angle ?? 0) % 360
+      const raw = ang === 90 ? (e.beta ?? 0) : ang === 270 ? -(e.beta ?? 0) : (e.gamma ?? 0)
+      touch.current.tilt = Math.max(-1, Math.min(1, raw / 32))
+    }
+    window.addEventListener('deviceorientation', on)
+    return () => { window.removeEventListener('deviceorientation', on); touch.current.tilt = 0 }
+  }, [tilt])
 
   const chooseQuality = (qv: QualityPref) => {
     onSetup({ ...setup, quality: qv })
@@ -458,39 +648,57 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
       return xp
     }
 
+    const dailyBonus = (lines: string[]): number => {
+      if (!daily) return 0
+      const d = completeDaily(daily.day)
+      lines.push(d.first ? `Daily challenge complete! Streak: ${d.streak} day${d.streak === 1 ? '' : 's'}. +${DAILY_XP} XP.` : `Daily challenge done again. Streak: ${d.streak} day${d.streak === 1 ? '' : 's'}.`)
+      if (!d.first) return 0
+      live.current.dispatch({ t: 'xp', n: DAILY_XP })
+      return DAILY_XP
+    }
+
     const planeMode = makePlaneMode(host, setup.mode, {
       finish: (r) => {
         doneRef.current = true
         clearKeys()
         const saved = readSaved()
         const lines = [...r.lines]
+        let medal: MedalKind | null = null
+        let shareInfo: Result['share']
         if (r.kind === 'race') {
           const ms = Math.round(r.time * 1000)
           const prev = saved.best[PLANE_RACE]
-          if (prev === undefined || ms < prev) { saved.best = { ...saved.best, [PLANE_RACE]: ms }; lines.unshift(prev ? `New best time! Old best: ${fmtTime(prev / 1000)}.` : 'First ring-race time saved on this device.') }
+          const isBest = prev === undefined || ms < prev
+          if (isBest) { saved.best = { ...saved.best, [PLANE_RACE]: ms }; lines.unshift(prev ? `New best time! Old best: ${fmtTime(prev / 1000)}.` : 'First ring-race time saved on this device.') }
           else lines.unshift(`Your best ring-race time is ${fmtTime(prev / 1000)}.`)
+          medal = timedMedal(isBest, ms, prev)
+          if (r.ghostSaved) lines.push('Your best run is saved as a ghost: you will race it next time.')
+          const cl = challengeLine(challenge, ms)
+          if (cl) lines.push(cl)
+          shareInfo = { ms, hash: `/game?v1=plane&mode=race&beat=${ms}&by=${encodeURIComponent(userName)}` }
           emitQuest({ type: 'race-finish', ms, laps: 1, players: 1 })
         } else {
           const prev = saved.best[PLANE_LANDING]
           if (prev === undefined || r.score > prev) saved.best = { ...saved.best, [PLANE_LANDING]: r.score }
           if (prev !== undefined) lines.push(`Best landing score: ${Math.max(prev, r.score)}.`)
+          medal = r.score >= 85 ? 'gold' : r.score >= 65 ? 'silver' : r.score >= 40 ? 'bronze' : null
         }
         save(STORE, saved)
-        const xp = reward()
+        const xp = reward() + dailyBonus(lines)
         if (!live.current.prefs.focus && r.score >= 65) celebrate({ kind: 'finish' })
         audio.sfx('win')
-        setResult({ title: r.kind === 'race' ? 'Ring race complete!' : 'Landed!', big: r.kind === 'race' ? fmtTime(r.time) : `${r.score} / 100`, lines, xp, fail: false })
+        setResult({ title: r.kind === 'race' ? 'Ring race complete!' : 'Landed!', big: r.kind === 'race' ? fmtTime(r.time) : `${r.score} / 100`, lines, xp, fail: false, medal, share: shareInfo })
       },
-    })
-    const makeMode = makeF1Mode(host, { mode: setup.mode === 'free' ? 'free' : 'race', laps: setup.f1Laps, compound: setup.compound, opponents: setup.opponents }, {
-      lap: (lapSec) => {
+    }, daily?.seed)
+    const makeMode = makeF1Mode(host, { mode: setup.mode === 'free' ? 'free' : 'race', laps: setup.f1Laps, compound: setup.compound, opponents: setup.opponents, seed: daily ? Math.floor(daily.seed * 65535) + 1 : undefined }, {
+      lap: (lapSec, ghostSaved) => {
         audio.sfx('coin')
         const ms = Math.round(lapSec * 1000)
         const saved = readSaved()
         const prev = saved.best[BEST_LAP]
         const isBest = prev === undefined || ms < prev
         if (isBest) { saved.best = { ...saved.best, [BEST_LAP]: ms }; save(STORE, saved) }
-        setAnnounce(`Lap ${fmtLap(lapSec)}.${isBest ? ' New best lap!' : ''}`)
+        setAnnounce(`Lap ${fmtLap(lapSec)}.${isBest ? ' New best lap!' : ''}${ghostSaved ? ' Saved as your ghost.' : ''}`)
       },
       finish: (r) => {
         doneRef.current = true
@@ -506,7 +714,11 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
         const prev = saved.best[key]
         const isBest = prev === undefined || ms < prev
         if (isBest) { saved.best = { ...saved.best, [key]: ms }; save(STORE, saved) }
-        const xp = reward()
+        const extra: string[] = []
+        const cl = challengeLine(challenge, ms)
+        if (cl) extra.push(cl)
+        const xp = reward() + dailyBonus(extra)
+        const medal: MedalKind = r.cars > 1 ? (r.position === 1 ? 'gold' : r.position <= 3 ? 'silver' : 'bronze') : timedMedal(isBest, ms, prev)
         emitQuest({ type: 'race-finish', ms, laps: setup.f1Laps, players: 1 })
         if (!live.current.prefs.focus && r.position <= 3) celebrate({ kind: 'finish' })
         audio.sfx('win')
@@ -516,9 +728,12 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
           lines: [
             isBest ? (prev ? `New best race time! Old best: ${fmtTime(prev / 1000)}.` : 'First race time saved on this device.') : `Your best ${setup.f1Laps}-lap time is ${fmtTime(prev / 1000)}.`,
             `Fastest lap: ${fmtLap(r.bestLap)}`,
+            ...extra,
           ],
           xp,
           fail: false,
+          medal,
+          share: { ms, hash: `/game?v1=f1&mode=race&laps=${setup.f1Laps}&beat=${ms}&by=${encodeURIComponent(userName)}` },
         })
       },
     })
@@ -552,6 +767,9 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
           {voice.supported && (
             <Button variant={voice.listening ? 'primary' : 'outline'} size="sm" onClick={voice.toggle} icon={voice.listening ? <Mic size={15} /> : <MicOff size={15} />} aria-pressed={voice.listening} aria-label={voice.listening ? 'Stop voice commands' : 'Start voice commands'} title={f1 ? 'Say: box box, DRS, soft / medium / hard, camera, pause, resume, restart' : 'Say: full throttle, throttle up / down, idle, flaps, flaps up, brakes, camera, pause, resume, restart'}>{voice.listening ? 'Listening' : 'Voice'}</Button>
           )}
+          {canTilt && (
+            <Button variant={tilt ? 'primary' : 'outline'} size="sm" onClick={toggleTilt} icon={<Smartphone size={15} />} aria-pressed={tilt} aria-label={tilt ? 'Turn tilt steering off' : 'Steer by tilting the device'}>{tilt ? 'Tilt on' : 'Tilt'}</Button>
+          )}
           <Button variant="outline" size="sm" onClick={toggleHelp} disabled={!!result} icon={<Keyboard size={15} />} aria-pressed={help} aria-label="Show the controls" title="Controls (H or ?)">Controls</Button>
           <Button variant="outline" size="sm" onClick={toggleMute} icon={muted ? <VolumeX size={15} /> : <Volume2 size={15} />} aria-pressed={muted} aria-label={muted ? 'Unmute game sound' : 'Mute game sound'} title={soundOff ? 'Game sound is off in Settings or Focus mode' : undefined}>{muted ? 'Unmute' : 'Mute'}</Button>
           <Button variant="outline" size="sm" onClick={onExit} icon={<X size={15} />} aria-label="Leave the game and go back to the lobby">Lobby</Button>
@@ -561,6 +779,11 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
       <div ref={wrapRef} className="gm-stage">
         <canvas ref={canvasRef} className="gm-canvas" role="img" aria-label={`3D game view. ${modeLabel}. The keys are listed under the game.`} />
         <canvas ref={hudRef} className="gm-hud" aria-hidden="true" />
+
+        {voice.listening && (caption || voice.interim) && (
+          <div className="gm-caption" aria-hidden="true">{voice.interim ? `“${voice.interim}”` : caption}</div>
+        )}
+        {daily && !result && <div className="gm-badge" aria-hidden="true"><CalendarDays size={13} /> Daily challenge</div>}
 
         {failed && (
           <div className="gm-overlay" role="alert">
@@ -654,13 +877,21 @@ function Session({ setup, onSetup, onExit, onAgain }: { setup: Setup; onSetup: (
         {result && (
           <div className="gm-overlay" role="dialog" aria-modal="true" aria-label={result.title}>
             <div className="gm-card">
-              {!result.fail && <Trophy size={34} className="mx-auto mb-2 text-orange" aria-hidden />}
+              {!result.fail && (result.medal
+                ? <div className="gm-medal" aria-label={`${result.medal} medal`}><Medal size={40} style={{ color: MEDAL_COLOR[result.medal] }} aria-hidden /><span style={{ color: MEDAL_COLOR[result.medal] }}>{result.medal[0].toUpperCase() + result.medal.slice(1)} medal</span></div>
+                : <Trophy size={34} className="mx-auto mb-2 text-orange" aria-hidden />)}
               <h2 className="font-display text-2xl font-bold">{result.title}</h2>
               <p className="mt-1 font-display text-4xl font-bold">{result.big}</p>
               {result.lines.map((l) => <p key={l} className="mt-1 text-sm text-muted">{l}</p>)}
               {!result.fail && <p className="mt-3 flex items-center justify-center gap-1.5 text-sm"><Timer size={14} aria-hidden className="text-accent2" /> {result.xp ? `+${result.xp} XP (once per day)` : `XP for racing is once per day; you already got today's ${XP_REWARD}.`}</p>}
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 <Button onClick={onAgain} icon={<RotateCcw size={16} />} autoFocus>Go again</Button>
+                {result.share && (
+                  <Button variant="outline" icon={<Share2 size={16} />} onClick={async () => {
+                    const r = await shareText('MYTHIQ race challenge', `I did ${fmtTime(result.share!.ms / 1000)}. Can you beat it?`, result.share!.hash)
+                    setAnnounce(r === 'copied' ? 'Challenge link copied.' : r === 'shared' ? 'Challenge shared.' : 'Could not share the link.')
+                  }}>Challenge a friend</Button>
+                )}
                 <Button variant="outline" onClick={onExit} icon={<X size={16} />}>Change settings</Button>
               </div>
             </div>

@@ -9,10 +9,12 @@ import { createInstruments, type Mission } from './instruments'
 import { QUALITY, type QualityName } from './gfx'
 import { createGameSound, type GameSound } from './hum'
 import { FpsMeter, type FrameInput, type Mode, type RunnerHost } from './runner'
+import { GhostPlayer, GhostRecorder, loadGhost, saveGhost } from './ghost'
+import { speedLines } from './speedfx'
 
 export type PlaneMission = 'free' | 'race' | 'landing'
 export interface PlaneEvents {
-  finish(r: { kind: PlaneMission; time: number; lines: string[]; score: number }): void
+  finish(r: { kind: PlaneMission; time: number; lines: string[]; score: number; ghostSaved: boolean }): void
 }
 
 /** a held key pushes toward ±1 at `rate`/s; released (or reversed) it springs back quickly */
@@ -25,17 +27,21 @@ function rampKey(cur: number, want: number, rate: number, dt: number): number {
 let islandCache: Island | null = null
 const island = () => (islandCache ??= buildIsland(7))
 
-export function makePlaneMode(host: RunnerHost, mission: PlaneMission, ev: PlaneEvents) {
+export function makePlaneMode(host: RunnerHost, mission: PlaneMission, ev: PlaneEvents, seed?: number) {
   return (q0: QualityName): Mode => {
     let q = q0
     const isl = island()
-    const wind: Wind = makeWind(Math.random())
-    if (mission === 'landing') { wind.baseFrom = Math.PI / 2 + (Math.random() - 0.5) * 0.9; wind.baseSpeed = 2 + Math.random() * 5; stepWind(wind, 0) }
+    const wind: Wind = makeWind(seed ?? Math.random())
+    if (mission === 'landing') { const r2 = seed === undefined ? Math.random() : (seed * 9301 % 1); wind.baseFrom = Math.PI / 2 + (r2 - 0.5) * 0.9; wind.baseSpeed = 2 + ((r2 * 7.7) % 1) * 5; stepWind(wind, 0) }
     const a: Aircraft = makeAircraft()
     const view = createPlaneView(isl, QUALITY[q], '#c8102e', mission === 'race')
     const inst = createInstruments(isl, terrainImage())
     const fps = new FpsMeter()
     const inp: FlightInput = { pitch: 0, roll: 0, yaw: 0, thrRate: 0, thrSet: -1, brake: false, flap: 0, trimRate: 0 }
+    // ghost of the best ring-race run
+    const rec = new GhostRecorder(7)
+    const stored = mission === 'race' ? loadGhost('plane:ring') : null
+    const player = stored && stored.stride === 7 ? new GhostPlayer(stored) : null
     let cam = 0
     let time = 0
     let clock = 0
@@ -96,6 +102,7 @@ export function makePlaneMode(host: RunnerHost, mission: PlaneMission, ev: Plane
       inp.brake = !!(k.Space || t.boost || p?.buttons[0])
       inp.flap = (i.pressed.has('KeyX') ? 1 : 0) - (i.pressed.has('KeyG') ? 1 : 0)
       inp.trimRate = (k.KeyT ? 1 : 0) - (k.KeyY ? 1 : 0)
+      if (Math.abs(t.tilt) > 0.04) inp.roll = t.tilt
       if (p) {
         if (Math.abs(p.steer) > 0.01) inp.roll = p.steer
         if (Math.abs(p.pitch) > 0.01) inp.pitch = p.pitch
@@ -150,9 +157,13 @@ export function makePlaneMode(host: RunnerHost, mission: PlaneMission, ev: Plane
           `${Math.round(t0.along)} m past the threshold (aim: 300 m), ${Math.abs(t0.off).toFixed(1)} m ${t0.off > 0 ? 'right' : 'left'} of the centreline.`,
           `Landing score: ${score} / 100${score >= 85 ? ' (excellent)' : score >= 65 ? ' (good)' : ' (keep practising)'}.`,
         ]
-        ev.finish({ kind: mission, time: mission === 'race' ? raceTime : time, lines, score })
+        const ghostSaved = mission === 'race' && saveGhost('plane:ring', Math.round(raceTime * 1000), rec)
+        ev.finish({ kind: mission, time: mission === 'race' ? raceTime : time, lines, score, ghostSaved })
       }
       prev.x = a.pos.x; prev.y = a.pos.y; prev.z = a.pos.z
+      if (mission === 'race' && !finished && a.crashT <= 0 && (raceTime > 0 || !a.onGround)) {
+        rec.push(raceTime, a.pos.x, a.pos.y, a.pos.z, a.q.x, a.q.y, a.q.z, a.q.w)
+      }
 
       // mission card
       mi.rings = nextRing
@@ -189,8 +200,10 @@ export function makePlaneMode(host: RunnerHost, mission: PlaneMission, ev: Plane
 
     function frame(dt: number, r: THREE.WebGLRenderer, ctx: CanvasRenderingContext2D, w: number, h: number, dpr: number) {
       fps.tick(dt)
+      view.setGhost(player && !finished ? player.at(raceTime) : null)
       view.update(a, { wind, nextRing: mission === 'race' ? nextRing : -1, ringsOn: mission === 'race', time: clock }, dt, cam, host.calm)
       view.render(r)
+      if (!host.calm) speedLines(ctx, w, h, (a.ias * 3.6 - 150) / 90, clock)
       inst.draw(ctx, a, wind, mi, w, h, dpr, { calm: host.calm, lift: host.touchLift * dpr, cam: PLANE_CAMS[cam], quality: q, fps: fps.fps, voice: host.voiceLine(), clock, camCloud: view.camCloud })
       if (ringEv) ringEv = false
     }

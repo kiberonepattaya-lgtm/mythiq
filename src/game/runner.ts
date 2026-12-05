@@ -7,8 +7,10 @@ import { AutoQuality, QUALITY, applyQuality, guessQuality, makeRenderer, type Qu
 export interface TouchState {
   left: boolean; right: boolean; up: boolean; down: boolean
   boost: boolean; thrUp: boolean; thrDown: boolean; cycle: boolean; box: boolean; cam: boolean; flaps: boolean
+  /** phone tilt, -1 (left) .. 1 (right); 0 when tilt steering is off */
+  tilt: number
 }
-export const makeTouch = (): TouchState => ({ left: false, right: false, up: false, down: false, boost: false, thrUp: false, thrDown: false, cycle: false, box: false, cam: false, flaps: false })
+export const makeTouch = (): TouchState => ({ left: false, right: false, up: false, down: false, boost: false, thrUp: false, thrDown: false, cycle: false, box: false, cam: false, flaps: false, tilt: 0 })
 
 /** what the page reads and writes while a game runs */
 export interface RunnerHost {

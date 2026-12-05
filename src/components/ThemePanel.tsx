@@ -10,6 +10,7 @@ import { NowPlaying } from './NowPlaying'
 import { PRESETS, SCENES } from '../data/themes'
 import { PREMIUM_PRESETS } from '../data/pro'
 import { normalizeHex } from '../lib/color'
+import { aprilActive } from '../lib/aprilfools'
 
 type Tab = 'look' | 'seasonal' | 'sound' | 'effects'
 
@@ -84,8 +85,9 @@ function VolumeRow({ label, value, onChange, onPreview }: { label: string; value
 }
 
 export function ThemePanel({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { prefs, setMode, setHalloween, setAccent, setPreset, resetTheme, setChristmas, setScene, setSfx, setMusic, setVolume, setMusicVolume, setSfxVolume, setHover, setPauseHidden, setMusicStyle, setMuted, setFocus, setFx, setScares } = usePrefs()
+  const { prefs, setMode, setHalloween, setAccent, setPreset, resetTheme, setChristmas, setScene, setSfx, setMusic, setVolume, setMusicVolume, setSfxVolume, setHover, setPauseHidden, setMusicStyle, setMuted, setFocus, setFx, setScares, setAprilFools } = usePrefs()
   const dispatch = useDispatch()
+  const aprilOn = aprilActive(prefs.aprilFools, false)
   const { isPro } = usePro()
   const [hex, setHex] = useState(prefs.accent)
   const [tab, setTab] = useState<Tab>('look')
@@ -349,6 +351,9 @@ export function ThemePanel({ open, onClose }: { open: boolean; onClose: () => vo
                 <>
                   <Group title="Focus" hint="One plain background, nothing moving, nothing clickable floating around, and no sound at all.">
                     <Toggle label="Focus mode" hint="Mutes effects and music, and turns every effect below off. Your settings come back when you switch it off." on={prefs.focus} onChange={() => setFocus(!prefs.focus)} />
+                  </Group>
+                  <Group title="April Fools" hint="Silly roasts and fake purchase messages. Switches itself on every 1 April; here you can force it on or off.">
+                    <Toggle label="April Fools mode" hint={prefs.focus ? 'Off while Focus mode is on.' : prefs.aprilFools === null ? 'Automatic: on only on 1 April. Flip it to choose for yourself.' : 'Jokes only — nothing real ever changes.'} on={aprilOn} onChange={() => setAprilFools(!aprilOn)} />
                   </Group>
                   <Group title="Effects & decorations" hint="Turn off anything you don’t like.">
                     <div className="space-y-2">

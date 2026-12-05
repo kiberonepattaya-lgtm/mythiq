@@ -7,6 +7,7 @@ import * as THREE from 'three'
 import { CELL, GRID, HALF, APRON, TAXI_Z, fbm, heightAt, type Island } from './island'
 import type { Aircraft, Wind } from './aircraft'
 import { buildPlane, posePlane, type PlaneModel } from './plane3d'
+import { ghostify } from './ghost'
 import {
   Billboards, blobTexture, boxAt, canvas2d, glowTexture, makeSky, merge, noiseTexture, paint, puffTexture, rng,
   textTexture, texture, type Quality,
@@ -29,6 +30,8 @@ export interface PlaneView {
   camCloud: number
   setQuality(q: Quality): void
   update(a: Aircraft, st: PlaneWorldState, dt: number, cam: number, calm: boolean): void
+  /** show the ghost aircraft at x, y, z + quaternion x, y, z, w, or hide it with null */
+  setGhost(p: number[] | null): void
   render(r: THREE.WebGLRenderer): void
   dispose(): void
 }
@@ -504,6 +507,19 @@ export function createPlaneView(isl: Island, q0: Quality, livery: string, rings:
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(9, 11).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex(blobTexture()), transparent: true, depthWrite: false, opacity: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }))
   scene.add(blob)
 
+  const ghost = buildPlane('#7fe9ff', 0)
+  ghost.cockpit.visible = false
+  ghost.disc.visible = false
+  ghostify(ghost.root)
+  ghost.root.visible = false
+  scene.add(ghost.root)
+  function setGhost(p: number[] | null) {
+    if (!p) { ghost.root.visible = false; return }
+    ghost.root.visible = true
+    ghost.root.position.set(p[0], p[1], p[2])
+    ghost.root.quaternion.set(p[3], p[4], p[5], p[6]).normalize()
+  }
+
   /* ---------- camera ---------- */
   const camPos = new THREE.Vector3()
   const camLook = new THREE.Vector3()
@@ -675,5 +691,5 @@ export function createPlaneView(isl: Island, q0: Quality, livery: string, rings:
     for (const d of disposables) d.dispose()
   }
 
-  return { scene, camera, get camCloud() { return camCloud }, setQuality, update, render, dispose }
+  return { scene, camera, get camCloud() { return camCloud }, setQuality, update, setGhost, render, dispose }
 }

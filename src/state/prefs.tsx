@@ -37,6 +37,8 @@ export interface Prefs {
   focus: boolean
   fx: Fx
   scares: Scares
+  /** April Fools jokes: null = automatic (on only on 1 April), true / false = the player's choice */
+  aprilFools: boolean | null
 }
 
 const DEFAULTS: Prefs = {
@@ -61,6 +63,7 @@ const DEFAULTS: Prefs = {
   focus: false,
   fx: FX_ON,
   scares: 'off',
+  aprilFools: null,
 }
 
 interface PrefsApi {
@@ -85,6 +88,7 @@ interface PrefsApi {
   setFocus: (on: boolean) => void
   setFx: (k: FxKey, on: boolean) => void
   setScares: (v: Scares) => void
+  setAprilFools: (on: boolean) => void
   resetTheme: () => void
 }
 
@@ -151,6 +155,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const dismissChristmasPrompt = useCallback(() => setPrefs((p) => ({ ...p, christmasPromptDismissed: true })), [])
   const setFx = useCallback((k: FxKey, on: boolean) => setPrefs((p) => ({ ...p, fx: { ...p.fx, [k]: on } })), [])
   const setScares = useCallback((scares: Scares) => setPrefs((p) => ({ ...p, scares })), [])
+  const setAprilFools = useCallback((aprilFools: boolean) => setPrefs((p) => ({ ...p, aprilFools })), [])
   const setFocus = useCallback((focus: boolean) => setPrefs((p) => ({ ...p, focus })), [])
   // turning a sound back on by hand also ends "Mute all"
   const setSfx = useCallback((sfx: boolean) => setPrefs((p) => ({ ...p, sfx, ...(sfx && p.muted ? { muted: false, mutedWas: null } : {}) })), [])
@@ -178,11 +183,11 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     if (preset) setPrefs((p) => ({ ...p, accent: preset.accent, presetId: id }))
   }, [])
   const dismissHalloweenPrompt = useCallback(() => setPrefs((p) => ({ ...p, halloweenPromptDismissed: true })), [])
-  const resetTheme = useCallback(() => setPrefs((p) => ({ ...DEFAULTS, halloweenPromptDismissed: true, christmasPromptDismissed: p.christmasPromptDismissed, sfx: p.sfx, music: p.music, volume: p.volume, musicVolume: p.musicVolume, sfxVolume: p.sfxVolume, hover: p.hover, pauseHidden: p.pauseHidden, musicStyle: p.musicStyle, muted: p.muted, mutedWas: p.mutedWas, focus: p.focus, fx: p.fx, scares: p.scares, scene: 'default' })), [])
+  const resetTheme = useCallback(() => setPrefs((p) => ({ ...DEFAULTS, halloweenPromptDismissed: true, christmasPromptDismissed: p.christmasPromptDismissed, sfx: p.sfx, music: p.music, volume: p.volume, musicVolume: p.musicVolume, sfxVolume: p.sfxVolume, hover: p.hover, pauseHidden: p.pauseHidden, musicStyle: p.musicStyle, muted: p.muted, mutedWas: p.mutedWas, focus: p.focus, fx: p.fx, scares: p.scares, aprilFools: p.aprilFools, scene: 'default' })), [])
 
   const api = useMemo(
-    () => ({ prefs, setMode, setHalloween, setAccent, setPreset, dismissHalloweenPrompt, setChristmas, setScene, dismissChristmasPrompt, setSfx, setMusic, setVolume, setMusicVolume, setSfxVolume, setHover, setPauseHidden, setMusicStyle, setMuted, setFocus, setFx, setScares, resetTheme }),
-    [prefs, setMode, setHalloween, setAccent, setPreset, dismissHalloweenPrompt, setChristmas, setScene, dismissChristmasPrompt, setSfx, setMusic, setVolume, setMusicVolume, setSfxVolume, setHover, setPauseHidden, setMusicStyle, setMuted, setFocus, setFx, setScares, resetTheme],
+    () => ({ prefs, setMode, setHalloween, setAccent, setPreset, dismissHalloweenPrompt, setChristmas, setScene, dismissChristmasPrompt, setSfx, setMusic, setVolume, setMusicVolume, setSfxVolume, setHover, setPauseHidden, setMusicStyle, setMuted, setFocus, setFx, setScares, setAprilFools, resetTheme }),
+    [prefs, setMode, setHalloween, setAccent, setPreset, dismissHalloweenPrompt, setChristmas, setScene, dismissChristmasPrompt, setSfx, setMusic, setVolume, setMusicVolume, setSfxVolume, setHover, setPauseHidden, setMusicStyle, setMuted, setFocus, setFx, setScares, setAprilFools, resetTheme],
   )
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>
 }

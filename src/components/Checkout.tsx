@@ -6,6 +6,7 @@ import { usePro } from '../state/pro'
 import { useToast } from '../state/toast'
 import { Link } from '../lib/router'
 import { audio } from '../lib/audio'
+import { purchaseToast } from '../lib/aprilfools'
 import { PLAN_BY_ID, TEST_CARDS, formatCardInput, money, type PlanId } from '../data/pro'
 
 const field = 'w-full rounded-xl border border-line bg-fg/5 px-4 py-2.5 text-sm outline-none focus:border-accent'
@@ -106,7 +107,7 @@ export function CheckoutModal({ planId, onClose }: { planId: PlanId | null; onCl
       await subscribe(plan.id)
       setDone(true)
       audio.sfx('buy')
-      toast({ kind: 'success', title: `Welcome to Pro (${plan.name})`, text: 'Ads are off and every Pro feature is unlocked.' })
+      purchaseToast(toast, { title: `Welcome to Pro (${plan.name})`, text: 'Ads are off and every Pro feature is unlocked.' })
     } catch (x) {
       setErr(x instanceof Error ? x.message : 'Payment failed.')
     } finally {

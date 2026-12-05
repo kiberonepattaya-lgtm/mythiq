@@ -17,8 +17,18 @@ import { randomUnseen } from '../lib/session'
 import { todayKey } from '../lib/random'
 import { useDispatch, useProgress } from '../state/progress'
 import { usePrefs } from '../state/prefs'
+import { LOADING_LINES, roast, useAprilFools } from '../lib/aprilfools'
+import { useToast } from '../state/toast'
 import { REAL_FAKE } from '../data/realfake'
 import { TRIVIA } from '../data/trivia'
+
+/** April Fools: a fake status line under the hero that "fails" to load. Static text, no animation. */
+function AprilLoading() {
+  const on = useAprilFools()
+  const line = useMemo(() => LOADING_LINES[Math.floor(Math.random() * LOADING_LINES.length)], [])
+  if (!on) return null
+  return <p className="mt-2 text-xs italic text-muted/80" role="note">{line}</p>
+}
 
 function FeaturedCard() {
   const fact = useMemo(() => dailyFact(), [])
@@ -66,6 +76,7 @@ function FeaturedCard() {
 
 function RealFakePreview() {
   const item = useMemo(() => dailyRealFake(), [])
+  const toast = useToast()
   const [pick, setPick] = useState<boolean | null>(null)
   const done = pick !== null
   const correct = done && pick === item.real
@@ -89,7 +100,7 @@ function RealFakePreview() {
               <button
                 key={String(v)}
                 disabled={done}
-                onClick={() => setPick(v)}
+                onClick={() => { setPick(v); roast(toast, v === item.real) }}
                 className={`rounded-2xl border px-4 py-4 font-display text-lg font-bold tracking-wide transition-all active:scale-95 ${
                   !done ? (v ? 'border-good/50 hover:bg-good/15' : 'border-bad/50 hover:bg-bad/15')
                   : v === item.real ? 'border-good bg-good/20' : pick === v ? 'animate-shake border-bad bg-bad/20' : 'border-line opacity-40'
@@ -296,6 +307,7 @@ export default function Home() {
             <Button variant="ghost" size="lg" icon={<Search size={18} />} onClick={() => window.dispatchEvent(new Event('mythiq:open-search'))}>Search</Button>
           </motion.div>
           <p className="mt-5 text-sm text-muted">{discovered.length > 0 ? `You’ve uncovered ${discovered.length.toLocaleString()} of ${FACTS.length.toLocaleString()} so far.` : 'No account. No ads. Just curiosity.'}</p>
+          <AprilLoading />
         </div>
         <FeaturedCard />
         <div aria-hidden className="hero-backdrop"><i className="hb-grid" /><i className="hb-a" /><i className="hb-b" /></div>

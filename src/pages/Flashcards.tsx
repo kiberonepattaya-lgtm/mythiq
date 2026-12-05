@@ -13,6 +13,8 @@ import { useDispatch, useProgress } from '../state/progress'
 import { usePro } from '../state/pro'
 import { openUpsell } from '../components/Ads'
 import { FREE_DECK, PRO_DECK } from '../data/pro'
+import { roast } from '../lib/aprilfools'
+import { useToast } from '../state/toast'
 
 export default function Flashcards() {
   const { query } = useRoute()
@@ -22,6 +24,7 @@ export default function Flashcards() {
   const srsRef = useRef(srs)
   srsRef.current = srs
   const dispatch = useDispatch()
+  const toast = useToast()
   const src = query.get('src')
   const colId = query.get('col')
   const catId = query.get('cat')
@@ -72,6 +75,7 @@ export default function Flashcards() {
     if (!card) return
     setFlipped(false)
     if (isPro) gradeCard(card.id, gotIt)
+    if (!gotIt && Math.random() < 0.5) roast(toast, false)
     if (gotIt) { setKnown((k) => k + 1); setQueue((q) => q.slice(1)) }
     else setQueue((q) => [...q.slice(1), q[0]])
   }

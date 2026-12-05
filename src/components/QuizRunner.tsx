@@ -8,6 +8,8 @@ import { CatIcon } from './CatIcon'
 import { Button, ProgressBar } from './ui'
 import { audio } from '../lib/audio'
 import { celebrate, useCalm } from '../lib/fx'
+import { roast } from '../lib/aprilfools'
+import { useToast } from '../state/toast'
 
 interface Props {
   questions: Question[]
@@ -26,6 +28,7 @@ const LETTERS = ['A', 'B', 'C', 'D']
 
 export function QuizRunner({ questions, perQuestionSeconds, totalSeconds, initialAnswers = [], onAnswer, onFinish, finishKind }: Props) {
   const calm = useCalm()
+  const toast = useToast()
   const [answers, setAnswers] = useState<(number | null)[]>(initialAnswers)
   const [revealed, setRevealed] = useState(false)
   const [timeLeft, setTimeLeft] = useState(perQuestionSeconds ?? totalSeconds ?? 0)
@@ -60,6 +63,7 @@ export function QuizRunner({ questions, perQuestionSeconds, totalSeconds, initia
       setRevealed(true)
       const ok = i !== null && i === q?.correct
       audio.sfx(ok ? 'correct' : 'wrong')
+      roast(toast, ok)
       if (ok) {
         // consecutive correct answers ending with this one
         let run = 1
@@ -67,7 +71,7 @@ export function QuizRunner({ questions, perQuestionSeconds, totalSeconds, initia
         if (run >= 3 && (run === 3 || run % 5 === 0)) celebrate({ kind: 'streak' })
       }
     },
-    [showing, q, answers, questions],
+    [showing, q, answers, questions, toast],
   )
 
   const next = useCallback(() => {

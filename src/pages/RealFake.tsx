@@ -10,6 +10,8 @@ import { CatIcon } from '../components/CatIcon'
 import { Button, Chip, Eyebrow, LinkButton, Page, ProgressBar } from '../components/ui'
 import { useDispatch, useProgress } from '../state/progress'
 import { celebrate } from '../lib/fx'
+import { roast } from '../lib/aprilfools'
+import { useToast } from '../state/toast'
 import { CountUp } from '../components/Reveal'
 
 const seenThisSession = new Set<string>()
@@ -31,6 +33,7 @@ type Phase = 'setup' | 'play' | 'done'
 export default function RealFake() {
   const { stats } = useProgress()
   const dispatch = useDispatch()
+  const toast = useToast()
   const [phase, setPhase] = useState<Phase>('setup')
   const [cat, setCat] = useState<CategoryId | 'all'>('all')
   const [diff, setDiff] = useState<Difficulty | 'mixed'>('mixed')
@@ -62,8 +65,9 @@ export default function RealFake() {
     setBestStreak((b) => Math.max(b, ns))
     if (ok) setScore((s) => s + 1)
     dispatch({ t: 'rf', correct: ok, streak: ns })
+    roast(toast, ok)
     if (ok && ns >= 3 && (ns === 3 || ns % 5 === 0)) celebrate({ kind: 'streak' })
-  }, [item, choice, streak, dispatch])
+  }, [item, choice, streak, dispatch, toast])
 
   const next = useCallback(() => {
     if (i + 1 >= round.length) {

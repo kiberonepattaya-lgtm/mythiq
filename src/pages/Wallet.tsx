@@ -5,6 +5,7 @@ import { CardForm } from '../components/Checkout'
 import { CardVisual } from '../components/CardVisual'
 import { MAX_TOPUP, MAX_WALLET, usePro } from '../state/pro'
 import { useToast } from '../state/toast'
+import { purchaseToast } from '../lib/aprilfools'
 import { PLAN_BY_ID, money } from '../data/pro'
 
 const AMOUNTS = [500, 1000, 2500, 10000, 50000, 100000]
@@ -27,7 +28,8 @@ export default function Wallet() {
     try {
       if (dir === 'in') await pro.topUp(cents)
       else await pro.withdraw(cents)
-      toast({ kind: 'success', title: dir === 'in' ? `Added ${money(cents)}` : `Sent ${money(cents)} to your card`, text: 'Simulated transfer.' })
+      if (dir === 'in') purchaseToast(toast, { title: `Added ${money(cents)}`, text: 'Simulated transfer.' })
+      else toast({ kind: 'success', title: `Sent ${money(cents)} to your card`, text: 'Simulated transfer.' })
     } catch (x) {
       setErr(x instanceof Error ? x.message : 'Something went wrong.')
     } finally {
