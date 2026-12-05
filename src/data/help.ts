@@ -117,7 +117,7 @@ export const HELP: HelpTopic[] = [
   },
   {
     id: 'extras', title: 'My facts, Vault & Stats (Pro)', kw: ['my facts', 'own', 'create', 'write', 'vault', 'stats', 'statistics', 'export', 'download', 'chart', 'milestone'],
-    steps: ['My facts: write and keep your own facts, and export them as Markdown or JSON.', 'Vault: 40 rare facts with full stories and deep dives.', 'Stats: charts, accuracy per game, topic coverage and milestones. You can also export your progress.'],
+    steps: ['My facts: write and keep your own facts, and export them as Markdown or JSON.', 'Vault: over 100 rare facts with full stories and deep dives.', 'Stats: charts, accuracy per game, topic coverage and milestones. You can also export your progress.'],
     link: { to: '/vault', label: 'Open the Vault' }, page: 'vault',
   },
 ]

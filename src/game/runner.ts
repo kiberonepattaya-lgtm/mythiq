@@ -31,6 +31,10 @@ export interface RunnerHost {
   onQuality(name: QualityName): void
   /** the voice status line shown in the HUD ('' = none) */
   voiceLine(): string
+  /** the graphics context was lost (true) or came back (false) */
+  onContext?(lost: boolean): void
+  /** an unexpected error stopped the game loop: show a way out instead of a frozen screen */
+  onFatal?(): void
 }
 
 export interface Gamepad1 { steer: number; pitch: number; yaw: number; gas: number; brake: number; buttons: boolean[] }
@@ -89,8 +93,10 @@ export function startRunner(host: RunnerHost, makeMode: (q: QualityName, rendere
   let q: QualityName
   let renderer: THREE.WebGLRenderer
   try {
-    const probe = document.createElement('canvas').getContext('webgl2') ?? document.createElement('canvas').getContext('webgl')
-    const guess = guessQuality(probe as WebGLRenderingContext | null, isTouch)
+    const pc = document.createElement('canvas')
+    const probe = (pc.getContext('webgl2') ?? pc.getContext('webgl')) as WebGLRenderingContext | null
+    const guess = guessQuality(probe, isTouch)
+    try { probe?.getExtension('WEBGL_lose_context')?.loseContext() } catch { /* the probe is only a guess aid */ }
     q = host.quality === 'auto' ? guess : host.quality
     renderer = makeRenderer(host.canvas, q === 'high', logDepth)
   } catch {
@@ -99,8 +105,15 @@ export function startRunner(host: RunnerHost, makeMode: (q: QualityName, rendere
   const auto = new AutoQuality(host.quality === 'auto')
   const hudCtx = host.hud.getContext('2d')
   if (!hudCtx) { renderer.dispose(); return null }
-  const mode = makeMode(q, renderer, isTouch)
-  applyQuality(renderer, QUALITY[q], null)
+  let mode: Mode
+  try {
+    mode = makeMode(q, renderer, isTouch)
+    applyQuality(renderer, QUALITY[q], null)
+  } catch (err) {
+    console.error('Fly & Drive: could not build the scene', err)
+    try { renderer.dispose() } catch { /* already gone */ }
+    return null
+  }
   host.onQuality(q)
 
   let W = 2
@@ -163,24 +176,31 @@ export function startRunner(host: RunnerHost, makeMode: (q: QualityName, rendere
     if (last && now - last < 14) return
     const dt = last ? Math.min(0.1, (now - last) / 1000) : STEP
     last = now
-    input.pad = readPad()
-    input.touch = host.touch.current
-    acc += dt
-    let n = 0
-    while (acc >= STEP - 1e-4 && n < 6) {
-      collectEdges()
-      mode.step(STEP, input)
-      acc -= STEP
-      n++
+    try {
+      input.pad = readPad()
+      input.touch = host.touch.current
+      acc += dt
+      let n = 0
+      while (acc >= STEP - 1e-4 && n < 6) {
+        collectEdges()
+        mode.step(STEP, input)
+        acc -= STEP
+        n++
+      }
+      if (n === 6) acc = 0
+      frameN++
+      if (frameN % 4 === 0) mode.sound(host.soundLevel())
+      hudCtx.setTransform(1, 0, 0, 1, 0, 0)
+      hudCtx.clearRect(0, 0, W, H)
+      mode.frame(dt, renderer, hudCtx, W, H, dpr)
+      const next = auto.tick(now, q)
+      if (next) setQ(next, true)
+    } catch (err) {
+      console.error('Fly & Drive: the game loop stopped', err)
+      cancelAnimationFrame(raf)
+      try { mode.sound(0) } catch { /* ignore */ }
+      host.onFatal?.()
     }
-    if (n === 6) acc = 0
-    frameN++
-    if (frameN % 4 === 0) mode.sound(host.soundLevel())
-    hudCtx.setTransform(1, 0, 0, 1, 0, 0)
-    hudCtx.clearRect(0, 0, W, H)
-    mode.frame(dt, renderer, hudCtx, W, H, dpr)
-    const next = auto.tick(now, q)
-    if (next) setQ(next, true)
   }
   raf = requestAnimationFrame(frame)
 
@@ -193,8 +213,14 @@ export function startRunner(host: RunnerHost, makeMode: (q: QualityName, rendere
     if (fromAuto) host.announce(`Graphics quality lowered to ${q} for a smoother frame rate.`)
   }
 
-  const onLost = (e: Event) => { e.preventDefault(); host.announce('The 3D view was lost (graphics driver reset). Leave and start the game again.') }
+  const onLost = (e: Event) => {
+    e.preventDefault()
+    host.announce('The 3D view was lost (graphics driver reset). Trying to bring it back.')
+    host.onContext?.(true)
+  }
+  const onRestored = () => { host.announce('The 3D view is back.'); host.onContext?.(false) }
   host.canvas.addEventListener('webglcontextlost', onLost)
+  host.canvas.addEventListener('webglcontextrestored', onRestored)
 
   return {
     setPaused(p) { paused = p; if (!p) { last = 0; auto.reset(performance.now()) } },
@@ -210,6 +236,7 @@ export function startRunner(host: RunnerHost, makeMode: (q: QualityName, rendere
       ro?.disconnect()
       window.removeEventListener('resize', resize)
       host.canvas.removeEventListener('webglcontextlost', onLost)
+      host.canvas.removeEventListener('webglcontextrestored', onRestored)
       mode.sound(0)
       mode.dispose()
       renderer.dispose()

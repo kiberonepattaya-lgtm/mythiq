@@ -216,7 +216,7 @@ export function textTexture(text: string, w: number, h: number, fg: string, bg: 
   x.fillStyle = fg
   x.textAlign = 'center'
   x.textBaseline = 'middle'
-  x.font = `${font} ${Math.round(h * scale)}px "Segoe UI", system-ui, sans-serif`
+  x.font = `${font.includes('italic') ? '' : 'italic '}${font} ${Math.round(h * scale)}px "Segoe UI", system-ui, sans-serif`
   x.fillText(text, w / 2, h / 2 + h * 0.04)
   return texture(c, false)
 }

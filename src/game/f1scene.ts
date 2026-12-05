@@ -104,7 +104,7 @@ function wallTexture(): THREE.CanvasTexture {
     x.fillStyle = bg
     x.fillRect(i * pw, 0, pw, H)
     x.fillStyle = '#fff'
-    x.font = 'bold 30px "Segoe UI", system-ui, sans-serif'
+    x.font = 'italic bold 30px "Segoe UI", system-ui, sans-serif'
     x.textAlign = 'center'
     x.textBaseline = 'middle'
     x.fillText(t, i * pw + pw / 2, H / 2 + 2)

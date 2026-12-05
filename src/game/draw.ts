@@ -17,12 +17,12 @@ export let fGauge = ''
 export function setFonts(u: number) {
   if (u === fontU) return
   fontU = u
-  fTiny = `700 ${Math.round(9.5 * u)}px ${FONT}`
-  fSmall = `600 ${Math.round(12 * u)}px ${FONT}`
-  fMid = `700 ${Math.round(16 * u)}px ${FONT}`
-  fBig = `700 ${Math.round(30 * u)}px ${FONT}`
-  fHuge = `800 ${Math.round(72 * u)}px ${FONT}`
-  fGauge = `700 ${Math.round(11 * u)}px ${FONT}`
+  fTiny = `italic 700 ${Math.round(9.5 * u)}px ${FONT}`
+  fSmall = `italic 600 ${Math.round(12 * u)}px ${FONT}`
+  fMid = `italic 700 ${Math.round(16 * u)}px ${FONT}`
+  fBig = `italic 700 ${Math.round(30 * u)}px ${FONT}`
+  fHuge = `italic 800 ${Math.round(72 * u)}px ${FONT}`
+  fGauge = `italic 700 ${Math.round(11 * u)}px ${FONT}`
 }
 
 /* ------------------------------------ shapes ------------------------------------ */

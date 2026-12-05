@@ -84,7 +84,15 @@ const fromHex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => pars
 const randomHex = (n: number) => toHex(crypto.getRandomValues(new Uint8Array(n)))
 
 function loadAccounts(): Record<string, LocalAccount> {
-  try { return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '{}') } catch { return {} }
+  // No prototype, so a username such as "constructor" or "__proto__" can never match a built-in property.
+  const out: Record<string, LocalAccount> = Object.create(null)
+  try {
+    const parsed = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '{}')
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const [k, v] of Object.entries(parsed)) if (v && typeof v === 'object') out[k] = v as LocalAccount
+    }
+  } catch { /* unreadable: treated as no accounts */ }
+  return out
 }
 
 const canPbkdf2 = () => typeof crypto !== 'undefined' && !!crypto.subtle

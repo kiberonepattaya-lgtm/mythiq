@@ -592,6 +592,8 @@ function Session({ setup, daily, weekly, challenge, onSetup, onExit, onAgain, on
   const [announce, setAnnounce] = useState('')
   const [quality, setQualityName] = useState<QualityName | null>(null)
   const [failed, setFailed] = useState(false)
+  const [ctxLost, setCtxLost] = useState(false)
+  const [crashed, setCrashed] = useState(false)
   const [help, setHelp] = useState(false)
   const [loading, setLoading] = useState(true)
   const [caption, setCaption] = useState('')
@@ -614,12 +616,19 @@ function Session({ setup, daily, weekly, challenge, onSetup, onExit, onAgain, on
   const isTouch = useMemo(() => { try { return window.matchMedia('(pointer: coarse)').matches } catch { return false } }, [])
   const f1 = setup.vehicle === 'f1'
 
+  /** let go of every on-screen button (they unmount while paused, so a release event may never arrive) */
+  const releaseTouch = useCallback(() => {
+    const t = touch.current as unknown as Record<string, boolean | number>
+    for (const k of Object.keys(t)) if (k !== 'tilt') t[k] = false
+  }, [])
+
   const setPaused = useCallback((p: boolean) => {
+    if (p) releaseTouch()
     pausedRef.current = p
     setPausedState(p)
     runnerRef.current?.setPaused(p)
     if (!p) { const a = document.activeElement as HTMLElement | null; a?.blur?.() }
-  }, [])
+  }, [releaseTouch])
 
   const toggleHelp = useCallback(() => {
     const open = !helpRef.current
@@ -732,7 +741,7 @@ function Session({ setup, daily, weekly, challenge, onSetup, onExit, onAgain, on
       keys[e.code] = false
       if (!pausedRef.current && !doneRef.current && !typing(e.target)) e.preventDefault()
     }
-    const clearKeys = () => { for (const k of HANDLED) keys[k] = false }
+    const clearKeys = () => { for (const k of HANDLED) keys[k] = false; releaseTouch() }
     const onVis = () => { if (document.hidden) { clearKeys(); if (!doneRef.current) setPaused(true) } }
     window.addEventListener('keydown', onDown)
     window.addEventListener('keyup', onUp)
@@ -749,6 +758,8 @@ function Session({ setup, daily, weekly, challenge, onSetup, onExit, onAgain, on
         return L.prefs.sfx && !L.prefs.focus && !L.muted && !pausedRef.current ? L.prefs.volume * (L.prefs.sfxVolume ?? 1) : 0
       },
       onQuality: (n: QualityName) => setQualityName(n),
+      onContext: (lost: boolean) => setCtxLost(lost),
+      onFatal: () => setCrashed(true),
       voiceLine: () => (performance.now() < voiceLine.current.until ? voiceLine.current.text : ''),
     }
 
@@ -889,7 +900,7 @@ function Session({ setup, daily, weekly, challenge, onSetup, onExit, onAgain, on
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-lg font-bold sm:text-xl">Fly &amp; Drive 3D</h1>
-          <p className="text-sm text-muted">{modeLabel}{quality ? ` · ${quality} quality${setup.quality === 'auto' ? ' (auto)' : ''}` : ''}</p>
+          <p className="gm-sub text-sm text-muted">{modeLabel}{quality ? ` · ${quality} quality${setup.quality === 'auto' ? ' (auto)' : ''}` : ''}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setPaused(!paused)} disabled={!!result} icon={paused ? <Play size={15} /> : <Pause size={15} />} aria-label={paused ? 'Resume the game' : 'Pause the game'}>{paused ? 'Resume' : 'Pause'}</Button>
@@ -914,6 +925,19 @@ function Session({ setup, daily, weekly, challenge, onSetup, onExit, onAgain, on
         )}
         {daily && !result && <div className="gm-badge" aria-hidden="true"><CalendarDays size={13} /> Daily challenge</div>}
         {weekly && !result && <div className="gm-badge" aria-hidden="true"><CalendarRange size={13} /> Weekly tournament</div>}
+
+        {(ctxLost || crashed) && !failed && (
+          <div className="gm-overlay" role="alert">
+            <div className="gm-card">
+              <h2 className="font-display text-2xl font-bold">{crashed ? 'The game stopped' : 'The 3D view was reset'}</h2>
+              <p className="mt-2 text-sm text-muted">{crashed ? 'Something went wrong while drawing the game. Restarting usually fixes it; if it keeps happening, pick Low graphics quality in the lobby.' : 'The graphics driver reset the 3D view. It should come back in a moment; if it does not, restart the game.'}</p>
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                <Button onClick={onAgain} icon={<RotateCcw size={16} />} autoFocus>Restart</Button>
+                <Button variant="outline" onClick={onExit} icon={<X size={16} />}>Back to the lobby</Button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {failed && (
           <div className="gm-overlay" role="alert">
@@ -1036,10 +1060,12 @@ function Session({ setup, daily, weekly, challenge, onSetup, onExit, onAgain, on
         )}
       </div>
 
+      <p className="gm-rotate mt-2 text-sm text-muted">Turn your phone sideways for a bigger view and more room for the buttons.</p>
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
       {voice.error && <p className="mt-2 text-sm text-orange" role="alert">{voice.error}</p>}
       {voice.listening && voice.interim && <p className="mt-2 text-sm text-muted" aria-hidden="true">Hearing: “{voice.interim}”</p>}
-      <p className="mt-3 text-sm text-muted">
+      {isTouch && <p className="gm-foot mt-2 text-sm text-muted">Hold the round buttons to {f1 ? 'drive' : 'fly'}{canTilt ? ' (or turn on Tilt to steer by leaning the device)' : ''}. Use Pause to stop; Controls lists every button.</p>}
+      <p className={`gm-foot mt-3 text-sm text-muted ${isTouch ? 'hidden' : ''}`}>
         {f1
           ? <><Key>W</Key><Key>A</Key><Key>S</Key><Key>D</Key> drive · <Key>Space</Key> DRS · <Key>B</Key> box · <Key>T</Key> tyres · <Key>C</Key> camera</>
           : <><Key>S</Key>/<Key>W</Key> pitch · <Key>A</Key><Key>D</Key> roll · <Key>Q</Key><Key>E</Key> rudder · <Key>R</Key>/<Key>F</Key> throttle · <Key>X</Key>/<Key>G</Key> flaps · <Key>T</Key>/<Key>Y</Key> trim · <Key>Space</Key> brakes · <Key>C</Key> camera</>}

@@ -9,6 +9,7 @@ import { ProProvider } from './state/pro'
 import { ReferralWatcher } from './state/referral'
 import { QuestsProvider } from './state/quests'
 import { Layout } from './components/Layout'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { AprilFoolsSync } from './lib/aprilfools'
 import { AprilGags } from './components/AprilGags'
 import { EmptyState, LinkButton, Page, PageLoader } from './components/ui'
@@ -40,6 +41,14 @@ const Lab = lazy(() => import('./pages/Lab'))
 function Routes() {
   const { parts } = useRoute()
   const [first] = parts
+  return (
+    <ErrorBoundary resetKey={parts.join('/')}>
+      <RouteSwitch first={first} />
+    </ErrorBoundary>
+  )
+}
+
+function RouteSwitch({ first }: { first: string | undefined }) {
 
   useEffect(() => {
     const titles: Record<string, string> = {

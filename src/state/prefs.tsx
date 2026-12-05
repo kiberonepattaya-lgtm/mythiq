@@ -71,7 +71,7 @@ const DEFAULTS: Prefs = {
   aprilFools: null,
   font: 'default',
   fontScale: 1,
-  fontItalic: false,
+  fontItalic: true,
 }
 
 interface PrefsApi {

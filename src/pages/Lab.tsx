@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ArrowLeft, ChevronDown, Copy, Download, ExternalLink, FolderOpen, Info, Microscope, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Button, Chip, EmptyState, Eyebrow, Page } from '../components/ui'
 import { useAuth } from '../state/auth'
@@ -154,7 +154,32 @@ function LabApp({ userId }: { userId: string | null }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const [infoOpen] = useState(() => data.projects.length === 0)
   const [cameBack, setCameBack] = useState(false)
-  useEffect(() => { saveLab(userId, data) }, [userId, data])
+  // Typing changes the data on every key press, so writing is debounced and also done when the page is hidden or the view closes.
+  const latest = useRef(data)
+  const pending = useRef(false)
+  const first = useRef(true)
+  const warned = useRef(false)
+  const flush = useCallback(() => {
+    if (!pending.current) return
+    pending.current = false
+    if (!saveLab(userId, latest.current) && !warned.current) {
+      warned.current = true
+      toast({ kind: 'info', title: 'Could not save on this device', text: 'Browser storage is full or blocked. Download your notes from the Export tab to keep a copy.' })
+    }
+  }, [userId, toast])
+  useEffect(() => {
+    latest.current = data
+    if (first.current) { first.current = false; return }
+    pending.current = true
+    const t = window.setTimeout(flush, 400)
+    return () => window.clearTimeout(t)
+  }, [data, flush])
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') flush() }
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', flush)
+    return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush); flush() }
+  }, [flush])
   const project = openId ? data.projects.find((p) => p.id === openId) ?? null : null
   const update: Update = (fn) => { if (openId) setData((d) => updateProject(d, openId, fn)) }
 

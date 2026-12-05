@@ -28,7 +28,7 @@ export const MYSTERIES_LAB: MysteryItem[] = [
       'My eyes move independently and can detect polarised light.',
       'I can have up to 12–16 types of colour receptors, compared to three in humans.',
       'I punch with the speed of a bullet; my strike can break aquarium glass.'],
-    'Mantis shrimps (stomatopods) have some of the most complex eyes known and a club that accelerates at around 23 m/s. Their strike creates cavitation bubbles whose collapse adds a second shockwave.',
+    'Mantis shrimps (stomatopods) have some of the most complex eyes known and a club that strikes at speeds of around 23 m/s. Their strike creates cavitation bubbles whose collapse adds a second shockwave.',
     'Patek et al. (2004), Nature; Marshall & Oberwinkler (1999), Nature'),
 
   // HISTORICAL EVENTS

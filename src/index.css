@@ -427,3 +427,41 @@ header nav a, header nav button { white-space: nowrap; }
 .hdr:is([data-c="5"], [data-c="6"], [data-c="7"]) .hp4,
 .hdr:is([data-c="6"], [data-c="7"]) .hp-word,
 .hdr[data-c="7"] .hp5 { display: none !important; }
+
+/* =====================================================================================
+   Shared polish: readable wrapping, light-mode focus, touch-friendly hovers, themed scrollbars
+   ===================================================================================== */
+h1, h2, h3, h4 { text-wrap: balance; overflow-wrap: break-word; }
+p, li { overflow-wrap: break-word; }
+p { text-wrap: pretty; }
+img, svg, video, canvas { max-width: 100%; }
+
+/* focus ring: cyan is too faint on light pages, so light mode uses the accent colour */
+:root[data-mode="light"]:not([data-scene]) :focus-visible { outline-color: var(--accent); }
+:focus-visible { outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offset: 1px; }
+
+/* touch screens have no real hover: do not leave cards lifted after a tap */
+@media (hover: none) {
+  .surface:not(.fixed):not([role="dialog"]):hover, .hover-lift:hover { translate: none; }
+  .surface:not(.fixed):hover::after { opacity: 0; }
+}
+
+/* thin, themed scrollbars (menus, settings, sidebars) */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 28%, transparent) transparent; }
+.hide-scrollbar { scrollbar-width: none; }
+
+/* notched phones: keep the footer and dock clear of the home bar */
+footer { padding-bottom: max(3rem, calc(env(safe-area-inset-bottom) + 2rem)); }
+
+/* small phones: slightly tighter page rhythm so nothing feels cramped or oversized */
+@media (max-width: 480px) {
+  .display-l { letter-spacing: -0.03em; }
+  .page { padding-bottom: 6rem; }
+}
+
+/* the featured-card tilt and entrance are decoration only */
+@media (prefers-reduced-motion: reduce) {
+  .marquee { animation: none; }
+  .animate-float, .animate-drift, .animate-drift2 { animation: none; }
+}

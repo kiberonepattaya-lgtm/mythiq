@@ -489,21 +489,64 @@ export function regenerateInSynthesis(p: Project, synthesisId: string, section: 
 export const labKey = (userId?: string | null) => `mythiq:lab:v1:${userId ?? 'guest'}`
 
 const arr = <T>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : [])
+const isRec = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x)
+const str = (x: unknown, fallback = ''): string => (typeof x === 'string' ? x : fallback)
 
-function sanitiseRef(r: Ref): Ref {
+function sanitiseRef(r: Ref): Ref | null {
+  if (!isRec(r) || typeof r.id !== 'string' || typeof r.url !== 'string') return null
   const answers: Record<string, Answer> = {}
-  for (const [k, a] of Object.entries(r?.answers ?? {})) {
-    if (a && typeof a === 'object' && typeof a.text === 'string' && STATUSES.includes(a.status)) answers[k] = { text: a.text, status: a.status }
+  for (const [k, a] of Object.entries(isRec(r.answers) ? r.answers : {})) {
+    if (isRec(a) && typeof a.text === 'string' && STATUSES.includes(a.status as Status)) answers[k] = { text: a.text, status: a.status as Status }
   }
-  return { ...r, tags: arr<string>(r.tags), notes: typeof r.notes === 'string' ? r.notes : '', answers }
+  return {
+    ...r,
+    title: str(r.title, r.url),
+    accessDate: str(r.accessDate, todayISO()),
+    tags: arr<unknown>(r.tags).filter((t): t is string => typeof t === 'string'),
+    notes: str(r.notes),
+    answers,
+  }
+}
+
+const sanitisePick = (k: unknown): k is Choice => isRec(k) && typeof k.refId === 'string' && typeof k.questionId === 'string' && typeof k.include === 'boolean'
+
+/** A saved plan from an older or damaged save must never crash the page: keep it only when every part has the expected shape. */
+function validPlan(p: unknown): p is SynthesisPlan {
+  if (!isRec(p) || typeof p.vision !== 'string' || !isRec(p.attribution)) return false
+  const lists = ['selectedFeatures', 'rejectedFeatures', 'conflicts', 'designDirection', 'architectureNotes', 'userJourneys', 'phases', 'risks', 'acceptanceCriteria']
+  if (!lists.every((k) => Array.isArray(p[k]))) return false
+  if (!Array.isArray(p.attribution.sources) || typeof p.attribution.note !== 'string') return false
+  const items = ['selectedFeatures', 'rejectedFeatures', 'designDirection', 'architectureNotes', 'userJourneys', 'risks']
+  if (!items.every((k) => (p[k] as unknown[]).every((i) => isRec(i) && typeof i.refId === 'string' && typeof i.questionId === 'string'))) return false
+  if (!(p.conflicts as unknown[]).every((c) => isRec(c) && Array.isArray(c.options))) return false
+  if (!(p.phases as unknown[]).every((ph) => isRec(ph) && Array.isArray(ph.tasks))) return false
+  return true
+}
+
+function sanitiseProject(p: Project): Project | null {
+  if (!isRec(p) || typeof p.id !== 'string') return null
+  const now = nowISO()
+  const syntheses = arr<Synthesis>(p.syntheses).filter((s) => isRec(s) && typeof s.id === 'string' && validPlan(s.plan)).map((s) => ({ ...s, createdAt: str(s.createdAt, now), outcome: str(s.outcome), picks: arr(s.picks).filter(sanitisePick), regenerated: arr<{ section: SectionKey; at: string }>(s.regenerated).filter((r) => isRec(r) && typeof r.section === 'string' && typeof r.at === 'string') }))
+  const draft = isRec(p.draft) ? { outcome: str(p.draft.outcome), picks: arr(p.draft.picks).filter(sanitisePick) } : undefined
+  return {
+    ...p,
+    title: str(p.title, 'Untitled project') || 'Untitled project',
+    objective: str(p.objective),
+    createdAt: str(p.createdAt, now),
+    updatedAt: str(p.updatedAt, str(p.createdAt, now)),
+    refs: arr<Ref>(p.refs).map(sanitiseRef).filter((r): r is Ref => r !== null),
+    syntheses,
+    draft,
+  }
 }
 
 export function loadLab(userId?: string | null): LabData {
   const raw = load<LabData>(labKey(userId), { projects: [] })
-  return { projects: arr<Project>(raw?.projects).filter((p) => p && typeof p.id === 'string').map((p) => ({ ...p, refs: arr<Ref>(p.refs).map(sanitiseRef), syntheses: arr<Synthesis>(p.syntheses) })) }
+  return { projects: arr<Project>(raw?.projects).map(sanitiseProject).filter((p): p is Project => p !== null) }
 }
 
-export const saveLab = (userId: string | null | undefined, data: LabData) => save(labKey(userId), data)
+/** Returns false when the browser would not store it (storage full or blocked). */
+export const saveLab = (userId: string | null | undefined, data: LabData): boolean => save(labKey(userId), data)
 
 // ---------------------------------------------------------------- Markdown export
 

@@ -51,7 +51,7 @@ function sidewall(c: Compound): THREE.CanvasTexture {
   x.beginPath(); x.arc(m, m, R * 0.82, 0, Math.PI * 2); x.stroke()
   // lettering (shows the wheel turning)
   x.fillStyle = '#e8e8e8'
-  x.font = `bold ${Math.round(S * 0.07)}px "Segoe UI", system-ui, sans-serif`
+  x.font = `italic bold ${Math.round(S * 0.07)}px "Segoe UI", system-ui, sans-serif`
   x.textAlign = 'center'
   x.textBaseline = 'middle'
   for (let k = 0; k < 2; k++) {

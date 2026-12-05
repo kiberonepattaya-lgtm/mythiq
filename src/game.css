@@ -65,6 +65,7 @@
   padding: 0.1rem 0.45rem;
   text-align: center;
   font: 600 0.78rem/1.4 var(--font-sans, system-ui, sans-serif);
+  font-style: italic;
   color: var(--fg);
   background: var(--card);
   border: 1px solid var(--line);
@@ -105,6 +106,7 @@
   width: 4.1rem;
   height: 4.1rem;
   font: 700 0.85rem/1 var(--font-display, system-ui, sans-serif);
+  font-style: italic;
   color: #fff;
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
   background: radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.16), rgb(10 12 26 / 0.55) 70%);
@@ -255,3 +257,16 @@
 @keyframes gm-medal-pop { from { transform: scale(0.3) rotate(-25deg); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .gm-medal { animation: none; } }
 :root[data-focus="on"] .gm-medal { animation: none; }
+
+/* phones: on a sideways phone every pixel of height goes to the game; upright, suggest turning it */
+.gm-rotate { display: none; }
+@media (pointer: coarse) and (orientation: portrait) { .gm-rotate { display: block; } }
+@media (max-height: 520px) {
+  .gm-sub, .gm-foot, .gm-rotate { display: none; }
+  .gm-full { padding-top: 0.35rem; padding-bottom: 0.35rem; }
+  .gm-full h1 { font-size: 1rem; }
+  .gm-pad { padding-bottom: max(0.4rem, env(safe-area-inset-bottom)); }
+  .gm-tbtn { width: 3.6rem; height: 3.6rem; }
+  .gm-tbtn-sm { width: 3rem; height: 3rem; font-size: 0.66rem; }
+}
+.gm-full { min-height: 0; height: 100dvh; }

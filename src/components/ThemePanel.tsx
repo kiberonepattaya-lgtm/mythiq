@@ -127,7 +127,7 @@ export function ThemePanel({ open, onClose }: { open: boolean; onClose: () => vo
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', stiffness: 260, damping: 32 }}
-            className="surface fixed bottom-0 right-0 top-0 z-[70] flex w-full max-w-md flex-col !bg-bg2 shadow-2xl"
+            className="surface fixed bottom-0 right-0 top-0 z-[70] flex w-full max-w-md flex-col !bg-bg2 shadow-2xl sm:rounded-l-3xl"
           >
             <div className="flex items-center justify-between px-5 pb-3 pt-5">
               <h2 className="flex items-center gap-2 text-xl font-semibold"><Palette size={20} className="text-accent2" /> Settings</h2>
@@ -220,7 +220,7 @@ export function ThemePanel({ open, onClose }: { open: boolean; onClose: () => vo
                     </label>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button onClick={() => setFontItalic(!prefs.fontItalic)} aria-pressed={prefs.fontItalic} className={`rounded-full border px-4 py-1.5 text-sm italic transition-colors ${prefs.fontItalic ? 'border-accent bg-accent/15' : 'border-line hover:border-fg/30'}`}>Italic</button>
-                      <button onClick={() => { setFont('default'); setFontScale(1); setFontItalic(false) }} className="rounded-full border border-line px-4 py-1.5 text-sm hover:border-fg/30">Reset text</button>
+                      <button onClick={() => { setFont('default'); setFontScale(1); setFontItalic(true) }} className="rounded-full border border-line px-4 py-1.5 text-sm hover:border-fg/30">Reset text</button>
                     </div>
                   </Group>
                   <Group title="Accent color">
@@ -396,7 +396,7 @@ export function ThemePanel({ open, onClose }: { open: boolean; onClose: () => vo
               )}
             </div>
 
-            <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
               <p className="text-xs text-muted">Saved on this device.</p>
               <button onClick={resetTheme} className="flex items-center gap-2 rounded-full border border-line px-3.5 py-1.5 text-xs text-muted hover:border-fg/30 hover:text-fg">
                 <RotateCcw size={14} /> Reset theme

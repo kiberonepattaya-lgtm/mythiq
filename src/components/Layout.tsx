@@ -367,6 +367,7 @@ export function Layout({ children }: { children: ReactNode }) {
           <LogoMark size={40} />
           <Wordmark className="text-xl" />
           <p className="font-serif italic text-muted">Reality is stranger than you think.</p>
+          <p className="text-sm italic text-muted">Credits: Fedor Pesotskiy and his mother</p>
           <p className="max-w-lg text-xs text-muted/80">Every fact lists a source and a confidence label — established, leading theory, still debated, or myth busted. {user && cloud ? 'Your progress is saved to your account.' : 'Your progress is stored only on this device.'}</p>
         </div>
       </footer>

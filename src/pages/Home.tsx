@@ -83,7 +83,7 @@ function RealFakePreview() {
   const correct = done && pick === item.real
 
   return (
-    <section className="relative mt-28 overflow-hidden rounded-[2.5rem] border border-line bg-gradient-to-br from-accent/25 via-bg2 to-bg2 p-6 sm:p-12">
+    <section className="relative mt-16 sm:mt-24 lg:mt-28 overflow-hidden rounded-[2.5rem] border border-line bg-gradient-to-br from-accent/25 via-bg2 to-bg2 p-6 sm:p-12">
       <span aria-hidden className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-accent2/60 to-transparent" />
       <span aria-hidden className="pointer-events-none absolute -right-6 -top-10 select-none font-display text-[12rem] font-bold leading-none text-fg/[0.04] sm:text-[20rem]">?!</span>
       <div className="relative grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:items-center">
@@ -135,9 +135,9 @@ function DailyRow() {
   return (
     <section className="mt-6 grid gap-6 lg:grid-cols-5">
       <Reveal className="lg:col-span-3">
-      <Link to={`/mystery?id=${mystery.id}`} className="group surface relative block h-full overflow-hidden rounded-3xl p-7">
+      <Link to={`/mystery?id=${mystery.id}`} className="group surface relative block h-full overflow-hidden rounded-3xl p-5 sm:p-7">
         <Eyebrow className="mb-2">Daily mystery · {mystery.kind}</Eyebrow>
-        <h3 className="mb-5 font-display text-3xl font-bold">Who or what am I?</h3>
+        <h3 className="mb-5 font-display text-2xl font-bold sm:text-3xl">Who or what am I?</h3>
         <div className="rounded-2xl border border-line bg-bg/40 p-4">
           <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-cyan">Clue 1 of {mystery.clues.length}</p>
           <p className="font-serif text-xl italic">“{mystery.clues[0]}”</p>
@@ -152,10 +152,10 @@ function DailyRow() {
       </Reveal>
 
       <Reveal index={1} className="lg:col-span-2">
-      <Link to="/daily" className="group surface relative flex h-full flex-col justify-between overflow-hidden rounded-3xl p-7">
+      <Link to="/daily" className="group surface relative flex h-full flex-col justify-between overflow-hidden rounded-3xl p-5 sm:p-7">
         <div>
           <Eyebrow className="mb-2">Daily challenge</Eyebrow>
-          <h3 className="mb-3 font-display text-3xl font-bold">Five questions. One day.</h3>
+          <h3 className="mb-3 font-display text-2xl font-bold sm:text-3xl">Five questions. One day.</h3>
           <p className="text-muted">{today?.done ? `You scored ${today.score}/5 today. Come back tomorrow for a new set.` : 'A fresh mix of trivia and Real or Fake — the same for everyone, new every day.'}</p>
         </div>
         <div className="mt-6 flex items-center justify-between">
@@ -171,7 +171,7 @@ function DailyRow() {
 function TrendingRail() {
   const items = useMemo(() => trendingFacts(7), [])
   return (
-    <section className="mt-28">
+    <section className="mt-16 sm:mt-24 lg:mt-28">
       <SectionHead eyebrow="Trending today" title="Discoveries people can't stop sharing" action={<LinkButton to="/discover" variant="ghost" size="sm" icon={<ArrowRight size={15} />}>Open feed</LinkButton>} />
       <div className="hide-scrollbar -mx-4 flex snap-x snap-mandatory gap-5 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6">
         {items.map((f, i) => (
@@ -198,7 +198,7 @@ function Categories() {
   }, [])
   const spans = ['col-span-2 row-span-2', '', '', 'col-span-2', '', '', '', 'col-span-2', '', '', 'col-span-2', '']
   return (
-    <section className="mt-28">
+    <section className="mt-16 sm:mt-24 lg:mt-28">
       <SectionHead eyebrow="Pick a rabbit hole" title="Twelve ways to lose an afternoon" />
       <div className="grid auto-rows-[9.5rem] grid-cols-2 gap-4 md:grid-cols-4">
         {CATEGORIES.map((c, i) => (
@@ -234,7 +234,7 @@ function HalloweenSection() {
     const season = month === 9 || (month === 10 && new Date().getDate() <= 2)
     if (prefs.halloweenPromptDismissed && !season) return null
     return (
-      <section className="mt-28 overflow-hidden rounded-3xl border border-orange/30 bg-gradient-to-r from-orange/15 via-accent/10 to-transparent p-7 sm:p-10">
+      <section className="mt-16 sm:mt-24 lg:mt-28 overflow-hidden rounded-3xl border border-orange/30 bg-gradient-to-r from-orange/15 via-accent/10 to-transparent p-7 sm:p-10">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-4">
             <Ghost size={32} className="mt-1 shrink-0 text-orange" />
@@ -253,7 +253,7 @@ function HalloweenSection() {
   }
 
   return (
-    <section className="mt-28">
+    <section className="mt-16 sm:mt-24 lg:mt-28">
       <SectionHead eyebrow="Halloween mode" title={<>Haunted history &amp; <span className="text-orange">creepy science</span></>} action={<Button variant="outline" size="sm" onClick={() => nav('/trivia?halloween=1')}>Halloween trivia · {halloweenTrivia}</Button>} />
       <div className="grid gap-6 lg:grid-cols-2">
         {[{ title: 'Haunted history', list: haunted }, { title: 'Creepy science', list: creepy }].map((g) => (
@@ -294,12 +294,12 @@ export default function Home() {
           <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.8 }} className="mt-7 max-w-xl text-lg text-muted sm:text-xl">
             Hidden corners of science, history, the deep sea and the human mind — each one sourced, each one stranger than the last. Take a guess. Be wrong. Be amazed.
           </motion.p>
-          <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.95 }} className="mt-9 flex flex-wrap items-center gap-4">
+          <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.95 }} className="mt-9 flex flex-wrap items-center gap-3 sm:gap-4">
             <motion.button
               whileHover={{ scale: 1.04 }}
               whileTap={{ scale: 0.96 }}
               onClick={() => nav(`/fact/${randomUnseen().id}`)}
-              className="relative inline-flex items-center gap-3 rounded-2xl bg-accent bg-gradient-to-b from-white/15 to-transparent px-10 py-5 shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_14px_32px_-14px_var(--accent)] font-display text-xl font-bold tracking-[0.2em] text-onaccent"
+              className="relative inline-flex items-center gap-3 rounded-2xl bg-accent bg-gradient-to-b from-white/15 to-transparent px-7 py-4 sm:px-10 sm:py-5 shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_14px_32px_-14px_var(--accent)] font-display text-lg font-bold tracking-[0.2em] text-onaccent focus-visible:outline-offset-4 sm:text-xl"
             >
               <span className="absolute inset-0 -z-10 rounded-full bg-accent" style={{ animation: 'pulse-ring 2.4s ease-out infinite' }} />
               DISCOVER <ArrowRight size={22} />
@@ -334,7 +334,7 @@ export default function Home() {
         <Reveal><TrendingRail /></Reveal>
         <Reveal><Categories /></Reveal>
 
-        <Reveal as="section" className="mt-28">
+        <Reveal as="section" className="mt-16 sm:mt-24 lg:mt-28">
           <SectionHead eyebrow="Pick up where you left off" title="Recently explored" action={recentFacts.length > 0 ? <LinkButton to="/profile" variant="ghost" size="sm">Your progress</LinkButton> : undefined} />
           {recentFacts.length === 0 ? (
             <EmptyState icon={<Sparkles size={24} />} title="Your trail starts here" text="Open any discovery and it will appear here so you can find your way back." action={<Button onClick={() => nav(`/fact/${randomUnseen().id}`)}>Discover something</Button>} />
@@ -346,7 +346,7 @@ export default function Home() {
         <Reveal><HalloweenSection /></Reveal>
         <Reveal><ChristmasSection /></Reveal>
 
-        <Reveal as="section" y={26} className="relative mt-28 overflow-hidden rounded-[2.5rem] border border-line p-8 text-center sm:p-16">
+        <Reveal as="section" y={26} className="relative mt-16 sm:mt-24 lg:mt-28 overflow-hidden rounded-[2.5rem] border border-line p-8 text-center sm:p-16">
           <div className="absolute inset-0 -z-10 bg-gradient-to-br from-accent/25 via-transparent to-cyan/10" />
           <span aria-hidden className="pointer-events-none absolute inset-x-16 top-0 h-px bg-gradient-to-r from-transparent via-accent2/60 to-transparent" />
           <p className="font-serif text-2xl italic text-accent2">One more click…</p>

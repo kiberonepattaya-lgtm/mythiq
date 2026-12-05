@@ -27,7 +27,7 @@ export function Button({ variant = 'primary', size = 'md', icon, loading = false
       {...rest}
       disabled={rest.disabled || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex items-center justify-center gap-2 rounded-xl font-display font-semibold transition-[color,background-color,border-color,filter,scale] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 ${VARIANT[variant]} ${SIZE[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl font-display font-semibold transition-[color,background-color,border-color,filter,scale] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none ${VARIANT[variant]} ${SIZE[size]} ${className}`}
     >
       {loading ? <span className="spinner" aria-hidden /> : icon}
       {children}
@@ -92,8 +92,8 @@ export function Eyebrow({ children, className = '' }: { children: ReactNode; cla
 
 export function SectionHead({ eyebrow, title, action }: { eyebrow?: string; title: ReactNode; action?: ReactNode }) {
   return (
-    <div className="mb-6 flex items-end justify-between gap-4">
-      <div>
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+      <div className="min-w-0">
         {eyebrow && <Eyebrow className="mb-2">{eyebrow}</Eyebrow>}
         <h2 className="display-l !text-3xl sm:!text-5xl">{title}</h2>
       </div>
@@ -104,7 +104,7 @@ export function SectionHead({ eyebrow, title, action }: { eyebrow?: string; titl
 
 export function EmptyState({ icon, title, text, action }: { icon: ReactNode; title: string; text: string; action?: ReactNode }) {
   return (
-    <div className="surface flex flex-col items-center gap-3 rounded-3xl px-6 py-14 text-center">
+    <div className="surface flex flex-col items-center gap-3 rounded-3xl px-5 py-10 text-center sm:px-6 sm:py-14">
       <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/15 text-accent2">{icon}</div>
       <h3 className="text-xl font-semibold">{title}</h3>
       <p className="max-w-sm text-muted">{text}</p>

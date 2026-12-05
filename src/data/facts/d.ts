@@ -83,7 +83,7 @@ export const SCIENCE_2: Fact[] = [
     `Royal Society of Chemistry — Periodic Table`),
   f('science', 'light-laps', `Light Could Circle the Earth Seven and a Half Times in One Second`,
     `Light travels about 300,000 kilometres every second.`,
-    `Earth's circumference around the equator is about 40,075 kilometres, and light covers roughly 299,792 kilometres each second. That works out to a little over seven laps. Nothing with mass can travel that fast.`,
+    `Earth's circumference around the equator is about 40,075 kilometres, and light covers roughly 299,792 kilometres each second. That works out to about seven and a half laps. Nothing with mass can travel that fast.`,
     `NIST — Speed of light; NASA — Earth Fact Sheet`),
   f('science', 'red-blood-cells', `Your Body Makes About Two Million Red Blood Cells Every Second`,
     `Bone marrow works as a non-stop factory.`,
@@ -350,7 +350,7 @@ export const ANCIENT_2: Fact[] = [
 export const GEOGRAPHY_2: Fact[] = [
   f('geography', 'canada-coast', `Canada Has the Longest Coastline in the World`,
     `Its coast is more than 200,000 kilometres long.`,
-    `Canada borders three oceans, the Atlantic, Pacific and Arctic, and has thousands of islands. That adds up to more coastline than any other country. Stretched out in a line, it would circle the Earth about five times.`,
+    `Canada borders three oceans, the Atlantic, Pacific and Arctic, and has thousands of islands. That adds up to more coastline than any other country. Counting every island and inlet, the coast is long enough to circle the Earth about six times.`,
     `Natural Resources Canada; Government of Canada — Coastlines`),
   f('geography', 'amazon-discharge', `One River Delivers a Fifth of the World's River Water to the Sea`,
     `The Amazon pushes out about 200,000 cubic metres of water every second.`,
