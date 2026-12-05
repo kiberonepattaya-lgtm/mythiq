@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { BarChart3, Brain, CalendarCheck, Compass, Crown, Gem, Home, LayoutDashboard, MessageCircle, FlaskConical, Library, LogIn, LogOut, Menu, Music, Music2, PenLine, Plane, ScanSearch, Search, Settings, Target, User, Wallet, X } from 'lucide-react'
+import { BarChart3, Brain, CalendarCheck, Compass, Crown, Gem, Home, LayoutDashboard, MessageCircle, FlaskConical, Library, LogIn, LogOut, Menu, Microscope, Music, Music2, PenLine, Plane, ScanSearch, Search, Settings, Target, User, Wallet, X } from 'lucide-react'
 import { Link, useRoute } from '../lib/router'
 import { LogoMark, Wordmark } from './Logo'
 import { ThemePanel } from './ThemePanel'
@@ -36,6 +36,7 @@ const NAV = [
   { to: '/trivia', label: 'Trivia Arena', icon: Brain },
   { to: '/mystery', label: 'Mystery Lab', icon: FlaskConical },
   { to: '/daily', label: 'Daily', icon: CalendarCheck },
+  { to: '/lab', label: 'Research Lab', icon: Microscope },
 ]
 
 type NavItem = { to: string; label: string; icon: typeof Compass }
@@ -45,7 +46,7 @@ type NavSection = { title: string; items: NavItem[] }
 function sections(isPro: boolean): NavSection[] {
   const byTo = (to: string) => NAV.find((n) => n.to === to) as NavItem
   return [
-    { title: 'Explore', items: [{ to: '/', label: 'Home', icon: Home }, byTo('/discover'), byTo('/library'), byTo('/daily')] },
+    { title: 'Explore', items: [{ to: '/', label: 'Home', icon: Home }, byTo('/discover'), byTo('/library'), byTo('/daily'), byTo('/lab')] },
     { title: 'Play', items: [byTo('/real-or-fake'), byTo('/trivia'), byTo('/mystery'), { to: '/game', label: 'Fly & Drive', icon: Plane }, { to: '/quests', label: 'Quests', icon: Target }] },
     { title: 'You', items: [{ to: '/cabinet', label: 'Cabinet', icon: LayoutDashboard }, { to: '/profile', label: 'Profile', icon: User }, { to: '/stats', label: 'Stats', icon: BarChart3 }, { to: '/vault', label: 'Vault', icon: Gem }, { to: '/my-facts', label: 'My facts', icon: PenLine }] },
     { title: 'Community & shop', items: [{ to: '/community', label: 'Community', icon: MessageCircle }, { to: '/pro', label: isPro ? 'Pro' : 'Go Pro', icon: Crown }, { to: '/wallet', label: 'Wallet', icon: Wallet }] },

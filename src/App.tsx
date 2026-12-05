@@ -35,6 +35,7 @@ const Community = lazy(() => import('./pages/Community'))
 const Game = lazy(() => import('./pages/Game'))
 const Quests = lazy(() => import('./pages/Quests'))
 const Secret = lazy(() => import('./pages/Secret'))
+const Lab = lazy(() => import('./pages/Lab'))
 
 function Routes() {
   const { parts } = useRoute()
@@ -44,7 +45,7 @@ function Routes() {
     const titles: Record<string, string> = {
       discover: 'Discover', library: 'Library', fact: 'Discovery', 'real-or-fake': 'Real or Fake',
       trivia: 'Trivia Arena', mystery: 'Mystery Lab', daily: 'Daily Challenge', profile: 'Profile', cabinet: 'Cabinet', flashcards: 'Flashcards', login: 'Log in',
-      pro: 'MYTHIQ Pro', wallet: 'Wallet', 'my-facts': 'My facts', vault: 'The Vault', stats: 'Stats', community: 'Community', game: 'Fly & Drive', quests: 'Quests', leaderboard: 'Leaderboard', secret: 'Secret room',
+      pro: 'MYTHIQ Pro', wallet: 'Wallet', 'my-facts': 'My facts', vault: 'The Vault', stats: 'Stats', community: 'Community', game: 'Fly & Drive', quests: 'Quests', leaderboard: 'Leaderboard', secret: 'Secret room', lab: 'Research Lab',
     }
     document.title = first && titles[first] ? `${titles[first]} · MYTHIQ` : 'MYTHIQ — Reality is stranger than you think.'
   }, [first])
@@ -72,6 +73,7 @@ function Routes() {
     case 'quests': return <Quests />
     case 'leaderboard': return <Quests tab="board" />
     case 'secret': return <Secret />
+    case 'lab': return <Lab />
     default:
       return (
         <Page>
