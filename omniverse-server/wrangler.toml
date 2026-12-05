@@ -1,0 +1,33 @@
+# Cloudflare Worker configuration for the optional MYTHIQ Research Lab server.
+# STATUS: written, NOT deployed, NOT run against real services.
+# NO secrets belong in this file. Set them with `wrangler secret put` (see README.md).
+
+name = "omniverse-server"            # placeholder: choose your own worker name
+main = "src/index.ts"
+compatibility_date = "2026-01-01"    # placeholder: set to the date you deploy
+
+[vars]
+# The ONE origin allowed to call this server from a browser (scheme + host, no path, no trailing slash).
+# Comma-separate several. "*" is refused on purpose.
+ALLOWED_ORIGIN = "https://YOUR-NAME.github.io"
+
+# Model used for /api/analyse.
+MODEL = "claude-sonnet-5-5"
+
+# Limits (all optional, these are the defaults).
+MAX_FETCH_BYTES = "1500000"
+FETCH_TIMEOUT_MS = "15000"
+ANALYSE_TIMEOUT_MS = "45000"
+MAX_OUTPUT_TOKENS = "2500"
+RATE_LIMIT_BURST = "10"
+RATE_LIMIT_PER_MIN = "10"
+
+# Daily spend cap, in US dollars, enforced best-effort in memory (see README "Cost notes").
+# The two prices are PLACEHOLDERS. Look up the current price of your model and set them yourself.
+DAILY_COST_CAP_USD = "2"
+PRICE_INPUT_PER_MTOK = "3"
+PRICE_OUTPUT_PER_MTOK = "15"
+
+# Secrets (NOT here): SERVICE_KEY, ANTHROPIC_API_KEY
+#   wrangler secret put SERVICE_KEY
+#   wrangler secret put ANTHROPIC_API_KEY

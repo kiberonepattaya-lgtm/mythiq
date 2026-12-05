@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ArrowLeft, ChevronDown, Copy, Download, ExternalLink, FolderOpen, Info, Microscope, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Button, Chip, EmptyState, Eyebrow, Page } from '../components/ui'
 import { useAuth } from '../state/auth'
@@ -36,8 +36,20 @@ const fmtDateTime = (iso: string) => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
-function StatusTag({ status }: { status: Status }) {
-  return <span className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[status]}`}>{STATUS_LABEL[status]}</span>
+function StatusTag({ status, count }: { status: Status; count?: number }) {
+  return <span className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[status]}`}>{count !== undefined && <span className="mr-1 font-bold">{count}</span>}{STATUS_LABEL[status]}</span>
+}
+
+/** Proportions of the 24 questions by status. Pure counts, no score. */
+function CountBar({ c }: { c: { answered: number; total: number; observed: number; assumed: number; unknown: number } }) {
+  const w = (n: number) => `${(n / c.total) * 100}%`
+  return (
+    <div aria-hidden className="mt-2 flex h-1.5 max-w-sm overflow-hidden rounded-full bg-fg/10">
+      <span className="bg-good" style={{ width: w(c.observed) }} />
+      <span className="bg-orange" style={{ width: w(c.assumed) }} />
+      <span className="bg-fg/40" style={{ width: w(c.unknown) }} />
+    </div>
+  )
 }
 
 function Field({ label, htmlFor, hint, children, className = '' }: { label: string; htmlFor: string; hint?: string; children: ReactNode; className?: string }) {
@@ -97,11 +109,22 @@ export default function Lab() {
   )
 }
 
-function InfoBox() {
+/** Moves keyboard focus to a heading (or other element) when a view changes, so screen reader and keyboard users are not left on a removed button. */
+function useFocusOnMount<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  useEffect(() => { ref.current?.focus({ preventScroll: false }) }, [])
+  return ref
+}
+
+function InfoBox({ startOpen }: { startOpen: boolean }) {
   return (
-    <aside aria-labelledby="lab-info" className="surface mb-8 rounded-3xl p-5">
-      <h2 id="lab-info" className="mb-3 flex items-center gap-2 font-display text-lg font-bold"><Info size={18} className="text-accent2" aria-hidden /> What the Research Lab can and cannot do</h2>
-      <div className="grid gap-4 text-sm sm:grid-cols-2">
+    <details open={startOpen} className="surface group mb-8 rounded-3xl p-5">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg font-display text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+        <Info size={18} className="shrink-0 text-accent2" aria-hidden />
+        <span className="flex-1">What the Research Lab can and cannot do</span>
+        <ChevronDown size={18} aria-hidden className="shrink-0 text-muted transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
         <div>
           <p className="mb-1 font-semibold">It can</p>
           <ul className="list-disc space-y-1 pl-5 text-muted">
@@ -121,7 +144,7 @@ function InfoBox() {
           </ul>
         </div>
       </div>
-    </aside>
+    </details>
   )
 }
 
@@ -129,6 +152,8 @@ function LabApp({ userId }: { userId: string | null }) {
   const toast = useToast()
   const [data, setData] = useState<LabData>(() => loadLab(userId))
   const [openId, setOpenId] = useState<string | null>(null)
+  const [infoOpen] = useState(() => data.projects.length === 0)
+  const [cameBack, setCameBack] = useState(false)
   useEffect(() => { saveLab(userId, data) }, [userId, data])
   const project = openId ? data.projects.find((p) => p.id === openId) ?? null : null
   const update: Update = (fn) => { if (openId) setData((d) => updateProject(d, openId, fn)) }
@@ -140,12 +165,13 @@ function LabApp({ userId }: { userId: string | null }) {
         <h1 className="display-l">Study sites. <span className="text-gradient">Build your own.</span></h1>
         <p className="mt-3 max-w-2xl text-muted">A workspace for looking closely at websites you admire and combining what you learn into an original plan. You do the looking, the Lab keeps your notes in order.</p>
       </div>
-      <InfoBox />
+      <InfoBox startOpen={infoOpen} />
       {project ? (
-        <ProjectView key={project.id} project={project} update={update} onBack={() => setOpenId(null)} />
+        <ProjectView key={project.id} project={project} update={update} onBack={() => { setCameBack(true); setOpenId(null) }} />
       ) : (
         <ProjectList
           data={data}
+          focusHeading={cameBack}
           onOpen={setOpenId}
           onCreate={(title, objective) => { const p = createProject(title, objective); setData((d) => addProject(d, p)); setOpenId(p.id); toast({ kind: 'success', title: 'Project created', text: p.title }) }}
           onDelete={(p) => { setData((d) => removeProject(d, p.id)); toast({ kind: 'info', title: 'Project deleted', text: p.title }) }}
@@ -157,11 +183,13 @@ function LabApp({ userId }: { userId: string | null }) {
 
 // ================================================================ project list
 
-function ProjectList({ data, onOpen, onCreate, onDelete }: { data: LabData; onOpen: (id: string) => void; onCreate: (title: string, objective: string) => void; onDelete: (p: Project) => void }) {
+function ProjectList({ data, focusHeading, onOpen, onCreate, onDelete }: { data: LabData; focusHeading: boolean; onOpen: (id: string) => void; onCreate: (title: string, objective: string) => void; onDelete: (p: Project) => void }) {
   const id = useId()
   const [title, setTitle] = useState('')
   const [objective, setObjective] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const headRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { if (focusHeading) headRef.current?.focus() }, [focusHeading])
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     const err = checkTitle(title)
@@ -185,7 +213,8 @@ function ProjectList({ data, onOpen, onCreate, onDelete }: { data: LabData; onOp
         {error && <Alert>{error}</Alert>}
       </form>
 
-      <section aria-label="Your projects">
+      <section aria-labelledby={`${id}-list`}>
+        <h2 id={`${id}-list`} ref={headRef} tabIndex={-1} className="mb-3 font-display text-lg font-bold outline-none">Your projects{data.projects.length > 0 && <span className="ml-2 text-sm font-normal text-muted">{data.projects.length}</span>}</h2>
         {data.projects.length === 0 ? (
           <EmptyState icon={<Microscope size={26} />} title="No projects yet" text="Create your first project on the left. Then add the websites you want to study." />
         ) : (
@@ -225,6 +254,14 @@ function ProjectView({ project, update, onBack }: { project: Project; update: Up
   const [title, setTitle] = useState(project.title)
   const [objective, setObjective] = useState(project.objective)
   const [titleErr, setTitleErr] = useState<string | null>(null)
+  const toast = useToast()
+  const headRef = useFocusOnMount<HTMLHeadingElement>()
+  const renameRef = useRef<HTMLButtonElement>(null)
+  const wasEditing = useRef(false)
+  useEffect(() => {
+    if (wasEditing.current && !editing) renameRef.current?.focus()
+    wasEditing.current = editing
+  }, [editing])
 
   const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
     const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : null
@@ -250,9 +287,10 @@ function ProjectView({ project, update, onBack }: { project: Project; update: Up
               setTitleErr(null)
               update((p) => renameProject(p, title, objective))
               setEditing(false)
+              toast({ kind: 'success', title: 'Project saved', text: title.trim() })
             }}
           >
-            <Field label="Title" htmlFor={`${base}-title`} className="mb-3"><input id={`${base}-title`} value={title} onChange={(e) => setTitle(e.target.value)} className={INPUT} /></Field>
+            <Field label="Title" htmlFor={`${base}-title`} className="mb-3"><input id={`${base}-title`} value={title} autoFocus onChange={(e) => setTitle(e.target.value)} className={INPUT} aria-invalid={titleErr ? true : undefined} /></Field>
             <Field label="Objective" htmlFor={`${base}-obj`} className="mb-3"><textarea id={`${base}-obj`} rows={2} value={objective} onChange={(e) => setObjective(e.target.value)} className={INPUT} /></Field>
             <div className="flex flex-wrap gap-2">
               <Button type="submit" size="sm">Save</Button>
@@ -263,10 +301,10 @@ function ProjectView({ project, update, onBack }: { project: Project; update: Up
         ) : (
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="font-display text-2xl font-bold sm:text-3xl [overflow-wrap:anywhere]">{project.title}</h2>
+              <h2 ref={headRef} tabIndex={-1} className="font-display text-2xl font-bold outline-none sm:text-3xl [overflow-wrap:anywhere]">{project.title}</h2>
               {project.objective && <p className="mt-1 max-w-2xl text-muted">{project.objective}</p>}
             </div>
-            <Button type="button" size="sm" variant="outline" icon={<Pencil size={14} aria-hidden />} onClick={() => { setTitle(project.title); setObjective(project.objective); setEditing(true) }}>Rename</Button>
+            <Button ref={renameRef} type="button" size="sm" variant="outline" icon={<Pencil size={14} aria-hidden />} onClick={() => { setTitle(project.title); setObjective(project.objective); setEditing(true) }}>Rename</Button>
           </div>
         )}
       </div>
@@ -313,16 +351,18 @@ function RefsTab({ project, update }: { project: Project; update: Update }) {
   const [tags, setTags] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
+  const urlRef = useRef<HTMLInputElement>(null)
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     const res = createRef(project, { url, title, accessDate: date, tags })
-    if (!res.ok) { setError(res.error); return }
+    if (!res.ok) { setError(res.error); urlRef.current?.focus(); return }
     setError(null)
     update((p) => addRef(p, res.ref))
     setOpen(res.ref.id)
     setUrl(''); setTitle(''); setTags(''); setDate(todayISO())
-    toast({ kind: 'success', title: 'Reference added', text: res.ref.title })
+    urlRef.current?.focus()
+    toast({ kind: 'success', title: 'Reference added', text: `${res.ref.title}. Open its checklist below to write down what you see.` })
   }
 
   return (
@@ -332,7 +372,7 @@ function RefsTab({ project, update }: { project: Project; update: Update }) {
         <p className="mb-4 text-sm text-muted">Paste the address of a website you want to study. Nothing is loaded from it. You will open it yourself and write down what you see.</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Web address" htmlFor={`${id}-url`} hint="Only http and https addresses, for example example.com" className="sm:col-span-2">
-            <input id={`${id}-url`} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="example.com" inputMode="url" autoComplete="off" aria-invalid={error ? true : undefined} className={INPUT} />
+            <input id={`${id}-url`} ref={urlRef} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="example.com" inputMode="url" autoComplete="off" aria-invalid={error ? true : undefined} className={INPUT} />
           </Field>
           <Field label="Name (optional)" htmlFor={`${id}-title`} hint="Leave empty to use the site name">
             <input id={`${id}-title`} value={title} onChange={(e) => setTitle(e.target.value)} className={INPUT} />
@@ -351,9 +391,9 @@ function RefsTab({ project, update }: { project: Project; update: Update }) {
       {project.refs.length === 0 ? (
         <EmptyState icon={<Microscope size={26} />} title="No references yet" text="Add a website above. Aim for two or three so the Compare tab has something to compare." />
       ) : (
-        <ul className="grid gap-3">
+        <ul aria-label="References" className="grid gap-3">
           {project.refs.map((r) => (
-            <RefCard key={r.id} r={r} project={project} update={update} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} />
+            <RefCard key={r.id} r={r} index={project.refs.indexOf(r) + 1} project={project} update={update} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} onRemoved={() => urlRef.current?.focus()} />
           ))}
         </ul>
       )}
@@ -361,18 +401,29 @@ function RefsTab({ project, update }: { project: Project; update: Update }) {
   )
 }
 
-function RefCard({ r, project, update, open, onToggle }: { r: Ref; project: Project; update: Update; open: boolean; onToggle: () => void }) {
+function RefCard({ r, index, project, update, open, onToggle, onRemoved }: { r: Ref; index: number; project: Project; update: Update; open: boolean; onToggle: () => void; onRemoved: () => void }) {
   const id = useId()
   const toast = useToast()
   const c = completion(r)
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => {
+    const withAnswers = GROUPS.filter((g) => QUESTIONS.some((x) => x.group === g && hasAnswer(r.answers[x.id])))
+    return new Set(withAnswers.length ? withAnswers : [GROUPS[0]])
+  })
+  const toggleGroup = (g: string) => setOpenGroups((s) => { const n = new Set(s); if (n.has(g)) n.delete(g); else n.add(g); return n })
   return (
     <li className="surface rounded-3xl p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h3 className="font-display text-lg font-bold [overflow-wrap:anywhere]">{r.title}</h3>
+          <h3 className="font-display text-lg font-bold [overflow-wrap:anywhere]"><span className="mr-2 text-sm font-semibold text-muted">#{index}</span>{r.title}</h3>
           <p className="text-sm text-muted [overflow-wrap:anywhere]">{r.url} · looked at {fmtDate(r.accessDate)}</p>
           {r.tags.length > 0 && <ul aria-label="Tags" className="mt-2 flex flex-wrap gap-1.5">{r.tags.map((t) => <li key={t} className="rounded-md border border-line px-2 py-0.5 text-xs text-muted">{t}</li>)}</ul>}
-          <p className="mt-2 text-sm">{c.answered} of {c.total} questions answered: {c.observed} observed, {c.assumed} assumed, {c.unknown} unknown</p>
+          <div className="mt-3">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm">
+              <span className="font-semibold">{c.answered} of {c.total} questions answered</span>
+              {c.answered === 0 ? <span className="text-muted">Not started</span> : (['observed', 'assumed', 'unknown'] as Status[]).filter((s) => c[s] > 0).map((s) => <StatusTag key={s} status={s} count={c[s]} />)}
+            </p>
+            <CountBar c={c} />
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <a href={r.url} target="_blank" rel="noopener noreferrer" className={`inline-flex items-center gap-1.5 rounded-xl border border-fg/25 px-3.5 py-2 font-display text-sm font-semibold hover:bg-fg/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}>
@@ -414,31 +465,51 @@ function RefCard({ r, project, update, open, onToggle }: { r: Ref; project: Proj
             <strong className="text-fg">How to answer.</strong> Open the site in a new tab and look. Write what you actually saw and choose <em>Observed</em>. If you are guessing, choose <em>Assumed</em>. If you could not tell, choose <em>Unknown</em>. Honest labels make the plan reliable.
           </p>
 
-          {GROUPS.map((g) => (
-            <fieldset key={g} className="mb-6 min-w-0">
-              <legend className="mb-3 font-display text-base font-bold text-accent2">{g}</legend>
-              <div className="grid gap-5">
-                {QUESTIONS.filter((x) => x.group === g).map((x) => {
-                  const a = r.answers[x.id]
-                  const qid = `${id}-${x.id}`
-                  return (
-                    <div key={x.id}>
-                      <label htmlFor={qid} className="block text-sm font-semibold">{x.label}</label>
-                      <p id={`${qid}-h`} className="mb-1.5 text-xs text-muted">{x.hint}</p>
-                      <textarea id={qid} aria-describedby={`${qid}-h`} rows={2} value={a?.text ?? ''} onChange={(e) => update((p) => setAnswer(p, r.id, x.id, { text: e.target.value }))} className={INPUT} />
-                      <div role="group" aria-label={`How sure are you about: ${x.label}`} className="mt-2 flex flex-wrap items-center gap-2">
-                        {STATUSES.map((s) => <Chip key={s} active={a?.status === s} onClick={() => update((p) => setAnswer(p, r.id, x.id, { status: s }))}>{STATUS_LABEL[s]}</Chip>)}
-                        {a && <button type="button" onClick={() => update((p) => clearAnswer(p, r.id, x.id))} className={`ml-1 text-xs ${LINK}`}>Clear this answer</button>}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </fieldset>
-          ))}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h4 className="font-display text-base font-bold">The {QUESTIONS.length} questions</h4>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted">Saved on this device as you type.</span>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setOpenGroups(openGroups.size === GROUPS.length ? new Set() : new Set(GROUPS))}>{openGroups.size === GROUPS.length ? 'Collapse all topics' : 'Expand all topics'}</Button>
+            </div>
+          </div>
+
+          {GROUPS.map((g) => {
+            const qs = QUESTIONS.filter((x) => x.group === g)
+            const done = qs.filter((x) => hasAnswer(r.answers[x.id])).length
+            const isOpen = openGroups.has(g)
+            return (
+              <section key={g} aria-labelledby={`${id}-g-${slug(g)}`} className="mb-3 rounded-2xl border border-line">
+                <h5 id={`${id}-g-${slug(g)}`} className="m-0">
+                  <button type="button" aria-expanded={isOpen} aria-controls={`${id}-gb-${slug(g)}`} onClick={() => toggleGroup(g)} className="flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left font-display text-base font-bold text-accent2 hover:bg-fg/5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent">
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{g}</span>
+                    <span className="flex shrink-0 items-center gap-2 text-xs font-normal text-muted">{done} of {qs.length} answered<ChevronDown size={16} aria-hidden className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} /></span>
+                  </button>
+                </h5>
+                {isOpen && (
+                  <div id={`${id}-gb-${slug(g)}`} className="grid gap-5 border-t border-line p-4">
+                    {qs.map((x) => {
+                      const a = r.answers[x.id]
+                      const qid = `${id}-${x.id}`
+                      return (
+                        <div key={x.id}>
+                          <label htmlFor={qid} className="block text-sm font-semibold">{x.label}</label>
+                          <p id={`${qid}-h`} className="mb-1.5 text-xs text-muted">{x.hint}</p>
+                          <textarea id={qid} aria-describedby={`${qid}-h`} rows={2} value={a?.text ?? ''} onChange={(e) => update((p) => setAnswer(p, r.id, x.id, { text: e.target.value }))} className={INPUT} />
+                          <div role="group" aria-label={`How sure are you about: ${x.label}`} className="mt-2 flex flex-wrap items-center gap-2">
+                            {STATUSES.map((st) => <Chip key={st} active={a?.status === st} onClick={() => update((p) => setAnswer(p, r.id, x.id, { status: st }))}>{STATUS_LABEL[st]}</Chip>)}
+                            {a && <button type="button" onClick={() => update((p) => clearAnswer(p, r.id, x.id))} className={`ml-1 rounded text-xs ${LINK}`}>Clear this answer</button>}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
+            )
+          })}
 
           <div className="flex justify-end border-t border-line pt-4">
-            <ConfirmButton label="Remove this reference" confirmText={`Remove "${r.title}" and its answers?`} onConfirm={() => { update((p) => removeRef(p, r.id)); toast({ kind: 'info', title: 'Reference removed', text: r.title }) }} />
+            <ConfirmButton label="Remove this reference" confirmText={`Remove "${r.title}" and its answers?`} onConfirm={() => { update((p) => removeRef(p, r.id)); toast({ kind: 'info', title: 'Reference removed', text: r.title }); onRemoved() }} />
           </div>
         </div>
       )}
@@ -450,14 +521,16 @@ function RefCard({ r, project, update, open, onToggle }: { r: Ref; project: Proj
 
 function CompareTab({ project }: { project: Project }) {
   const refs = project.refs
-  const [sel, setSel] = useState<string[]>(() => refs.slice(0, 2).map((r) => r.id))
+  const [sel, setSel] = useState<string[]>(() => refs.slice(0, 3).map((r) => r.id))
   const [group, setGroup] = useState<string>('all')
   const [flag, setFlag] = useState<'all' | CompareFlag>('all')
+  const [hideEmpty, setHideEmpty] = useState(true)
   const chosen = useMemo(() => refs.filter((r) => sel.includes(r.id)), [refs, sel])
   const ids = useMemo(() => QUESTIONS.filter((x) => group === 'all' || x.group === group).map((x) => x.id), [group])
   const rows = useMemo(() => compareRefs(chosen, ids), [chosen, ids])
   const counts = compareCounts(rows)
-  const shown = rows.filter((r) => flag === 'all' || r.flags.includes(flag))
+  const unanswered = rows.filter((r) => r.cells.every((c) => c.status === null)).length
+  const shown = rows.filter((r) => (flag === 'all' || r.flags.includes(flag)) && !(hideEmpty && r.cells.every((c) => c.status === null)))
 
   if (refs.length < 2) {
     return <EmptyState icon={<Microscope size={26} />} title="Add at least two references" text="Comparing needs two or more websites. Add them in the References tab and answer some questions." />
@@ -490,12 +563,13 @@ function CompareTab({ project }: { project: Project }) {
               <Chip active={flag === 'differs'} onClick={() => setFlag('differs')}>Differs ({counts.differs})</Chip>
               <Chip active={flag === 'gap'} onClick={() => setFlag('gap')}>Gaps ({counts.gap})</Chip>
             </div>
+            <Chip active={hideEmpty} onClick={() => setHideEmpty(!hideEmpty)}>Hide questions nobody answered ({unanswered})</Chip>
           </div>
           <p className="mb-3 text-sm text-muted" role="status">
             Of {counts.total} question{counts.total === 1 ? '' : 's'}: {counts.shared} shared, {counts.differs} differ, {counts.gap} with a gap. These are counts of your own notes, not a score. A question can be both &quot;differs&quot; and &quot;gap&quot; when only some sources answered.
           </p>
           {shown.length === 0 ? (
-            <p className="rounded-2xl border border-line p-4 text-sm text-muted">No questions match this filter.</p>
+            <p role="status" className="rounded-2xl border border-line p-4 text-sm text-muted">{counts.total - unanswered === 0 && hideEmpty ? 'None of the selected references has an answer for this topic yet. Fill in the checklist in the References tab, or switch off "Hide questions nobody answered".' : 'No questions match this filter.'}</p>
           ) : (
             <div className="surface overflow-x-auto rounded-3xl">
               <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
@@ -566,18 +640,34 @@ function SynthTab({ project, update }: { project: Project; update: Update }) {
     items: project.refs.filter((r) => { const a = r.answers[x.id]; return hasAnswer(a) && a.text.trim() !== '' }).map((r) => ({ r, a: r.answers[x.id] })),
   })).filter((c) => c.items.length > 0), [project.refs])
   const hiddenUnknown = project.refs.reduce((n, r) => n + Object.values(r.answers).filter((a) => a.status === 'unknown' && a.text.trim() === '').length, 0)
-  const included = draft.picks.filter((p) => p.include).length
-  const rejected = draft.picks.filter((p) => !p.include).length
+  // Count only picks that still point at a usable answer (an answer may have been edited or cleared since).
+  const usable = useMemo(() => new Set(candidates.flatMap((c) => c.items.map(({ r }) => `${r.id}|${c.q.id}`))), [candidates])
+  const live = draft.picks.filter((p) => usable.has(`${p.refId}|${p.questionId}`))
+  const included = live.filter((p) => p.include).length
+  const rejected = live.length - included
   const total = candidates.reduce((n, c) => n + c.items.length, 0)
+  const planRef = useRef<HTMLHeadingElement>(null)
+  const versionsRef = useRef<HTMLHeadingElement>(null)
+  const wantFocus = useRef<'plan' | 'versions' | null>(null)
+  useEffect(() => {
+    if (wantFocus.current === 'plan') planRef.current?.focus()
+    else if (wantFocus.current === 'versions') (versionsRef.current ?? document.getElementById(`${id}-g`))?.focus()
+    wantFocus.current = null
+  })
+
+  useEffect(() => { if (included > 0) setError(null) }, [included])
 
   const generate = () => {
-    if (included === 0) { setError('Include at least one observation before generating a plan. Press "Include" next to the ideas you want to use.'); return }
+    if (included === 0) { setError('Include at least one observation before generating a plan. Press "Include" next to the ideas you want to use, or use "Include all".'); return }
     setError(null)
-    const { project: next, synthesis } = addSynthesis(project, draft.outcome, draft.picks)
+    const { project: next, synthesis } = addSynthesis(project, draft.outcome, draft.picks.filter((p) => usable.has(`${p.refId}|${p.questionId}`)))
     update(() => next)
     setViewId(synthesis.id)
-    toast({ kind: 'success', title: 'Plan saved', text: 'Assembled from your own notes.' })
+    wantFocus.current = 'plan'
+    toast({ kind: 'success', title: `Plan saved as version ${next.syntheses.length}`, text: 'Assembled from your own notes. It is shown below.' })
   }
+  const includeAll = () => update((p) => candidates.reduce((acc, c) => c.items.reduce((a2, { r }) => (a2.draft?.picks.some((k) => k.refId === r.id && k.questionId === c.q.id) ? a2 : setPick(a2, r.id, c.q.id, true)), acc), p))
+  const clearAll = () => update((p) => ({ ...p, draft: { outcome: p.draft?.outcome ?? '', picks: [] } }))
 
   return (
     <div className="grid gap-6">
@@ -595,7 +685,13 @@ function SynthTab({ project, update }: { project: Project; update: Update }) {
           <EmptyState icon={<Microscope size={26} />} title="Nothing to choose from yet" text="Answer some checklist questions with real notes in the References tab. They will appear here." />
         ) : (
           <>
-            <p className="mb-3 text-sm" role="status">{included} included, {rejected} rejected, {total - included - rejected} undecided.{hiddenUnknown > 0 ? ` ${hiddenUnknown} unknown answer${hiddenUnknown === 1 ? '' : 's'} without details cannot be used.` : ''}</p>
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <p className="text-sm" role="status">{included} included, {rejected} rejected, {total - included - rejected} undecided.{hiddenUnknown > 0 ? ` ${hiddenUnknown} unknown answer${hiddenUnknown === 1 ? '' : 's'} without details cannot be used.` : ''}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => { includeAll(); setError(null) }}>Include all undecided</Button>
+                {live.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={clearAll}>Clear all decisions</Button>}
+              </div>
+            </div>
             <div className="grid gap-4">
               {candidates.map(({ q: x, items }) => (
                 <div key={x.id} className="surface rounded-3xl p-4">
@@ -633,7 +729,7 @@ function SynthTab({ project, update }: { project: Project; update: Update }) {
       </section>
 
       <section className="surface rounded-3xl p-5" aria-labelledby={`${id}-g`}>
-        <h3 id={`${id}-g`} className="mb-1 font-display text-lg font-bold">3. Generate a plan</h3>
+        <h3 id={`${id}-g`} tabIndex={-1} className="mb-1 font-display text-lg font-bold outline-none">3. Generate a plan</h3>
         <p className="mb-4 text-sm text-muted">The plan is put together from your choices with fixed templates. No AI is used, so it contains nothing you did not write or choose. Each time you generate, a new version is saved, so you can compare versions after changing your picks.</p>
         <Button type="button" onClick={generate} icon={<RefreshCw size={16} aria-hidden />}>Generate plan</Button>
         {error && <Alert>{error}</Alert>}
@@ -641,7 +737,7 @@ function SynthTab({ project, update }: { project: Project; update: Update }) {
 
       {project.syntheses.length > 0 && current && (
         <section aria-labelledby={`${id}-v`}>
-          <h3 id={`${id}-v`} className="mb-3 font-display text-lg font-bold">Saved versions</h3>
+          <h3 id={`${id}-v`} ref={versionsRef} tabIndex={-1} className="mb-3 font-display text-lg font-bold outline-none">Saved versions</h3>
           <ul className="mb-6 flex flex-wrap gap-2">
             {project.syntheses.map((s, i) => (
               <li key={s.id} className="flex items-center gap-1">
@@ -652,8 +748,9 @@ function SynthTab({ project, update }: { project: Project; update: Update }) {
           <PlanView
             synth={current}
             version={project.syntheses.findIndex((s) => s.id === current.id) + 1}
+            headRef={planRef}
             onRegenerate={(section) => { update((p) => regenerateInSynthesis(p, current.id, section)); toast({ kind: 'success', title: `${SECTION_LABEL[section]} regenerated`, text: 'Used your current picks and outcome.' }) }}
-            onDelete={() => { update((p) => removeSynthesis(p, current.id)); setViewId(null); toast({ kind: 'info', title: 'Version deleted' }) }}
+            onDelete={() => { update((p) => removeSynthesis(p, current.id)); setViewId(null); wantFocus.current = 'versions'; toast({ kind: 'info', title: `Version ${project.syntheses.findIndex((s) => s.id === current.id) + 1} deleted`, text: project.syntheses.length > 1 ? 'The newest remaining version is shown.' : 'No saved versions left.' }) }}
           />
         </section>
       )}
@@ -680,13 +777,13 @@ function ItemList({ items, empty }: { items: PlanItem[]; empty: string }) {
   )
 }
 
-function PlanSection({ section, synth, onRegenerate, children }: { section: SectionKey; synth: Synthesis; onRegenerate: (s: SectionKey) => void; children: ReactNode }) {
+function PlanSection({ section, synth, count, onRegenerate, children }: { section: SectionKey; synth: Synthesis; count?: number; onRegenerate: (s: SectionKey) => void; children: ReactNode }) {
   const id = useId()
   const again = synth.regenerated?.filter((r) => r.section === section).pop()
   return (
-    <section aria-labelledby={id} className="mb-6">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h4 id={id} className="font-display text-base font-bold">{SECTION_LABEL[section]}</h4>
+    <section aria-labelledby={id} className="border-t border-line py-5 first:border-t-0 first:pt-0">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h4 id={id} className="font-display text-base font-bold">{SECTION_LABEL[section]}{count !== undefined && <span className="ml-2 text-sm font-normal text-muted">{count}</span>}</h4>
         <Button type="button" size="sm" variant="ghost" icon={<RefreshCw size={13} aria-hidden />} onClick={() => onRegenerate(section)} aria-label={`Regenerate the ${SECTION_LABEL[section]} section using your current picks and outcome`}>Regenerate this section</Button>
       </div>
       {again && <p className="mb-2 text-xs text-muted">Re-run on {fmtDateTime(again.at)} with the picks and outcome at that time.</p>}
@@ -695,13 +792,13 @@ function PlanSection({ section, synth, onRegenerate, children }: { section: Sect
   )
 }
 
-function PlanView({ synth, version, onRegenerate, onDelete }: { synth: Synthesis; version: number; onRegenerate: (s: SectionKey) => void; onDelete: () => void }) {
+function PlanView({ synth, version, headRef, onRegenerate, onDelete }: { synth: Synthesis; version: number; headRef: React.RefObject<HTMLHeadingElement | null>; onRegenerate: (s: SectionKey) => void; onDelete: () => void }) {
   const plan: SynthesisPlan = synth.plan
-  const P = (section: SectionKey, children: ReactNode) => <PlanSection key={section} section={section} synth={synth} onRegenerate={onRegenerate}>{children}</PlanSection>
+  const P = (section: SectionKey, children: ReactNode, count?: number) => <PlanSection key={section} section={section} synth={synth} count={count} onRegenerate={onRegenerate}>{children}</PlanSection>
   const sections: Record<SectionKey, ReactNode> = {
     vision: P('vision', <p className="whitespace-pre-line text-sm">{plan.vision}</p>),
-    selectedFeatures: P('selectedFeatures', <ItemList items={plan.selectedFeatures} empty="Nothing was included." />),
-    rejectedFeatures: P('rejectedFeatures', <ItemList items={plan.rejectedFeatures} empty="Nothing was rejected." />),
+    selectedFeatures: P('selectedFeatures', <ItemList items={plan.selectedFeatures} empty="Nothing was included." />, plan.selectedFeatures.length),
+    rejectedFeatures: P('rejectedFeatures', <ItemList items={plan.rejectedFeatures} empty="Nothing was rejected." />, plan.rejectedFeatures.length),
     conflicts: P('conflicts', plan.conflicts.length === 0 ? <p className="text-sm text-muted">No conflicts between the included observations.</p> : (
       <ul className="grid gap-3">
         {plan.conflicts.map((c) => (
@@ -712,10 +809,10 @@ function PlanView({ synth, version, onRegenerate, onDelete }: { synth: Synthesis
           </li>
         ))}
       </ul>
-    )),
-    designDirection: P('designDirection', <ItemList items={plan.designDirection} empty="No layout, typography, colour or motion observations were included." />),
-    architectureNotes: P('architectureNotes', <ItemList items={plan.architectureNotes} empty="No navigation, mobile, accessibility or performance observations were included." />),
-    userJourneys: P('userJourneys', <ItemList items={plan.userJourneys} empty="No navigation or feature observations were included." />),
+    ), plan.conflicts.length),
+    designDirection: P('designDirection', <ItemList items={plan.designDirection} empty="No layout, typography, colour or motion observations were included." />, plan.designDirection.length),
+    architectureNotes: P('architectureNotes', <ItemList items={plan.architectureNotes} empty="No navigation, mobile, accessibility or performance observations were included." />, plan.architectureNotes.length),
+    userJourneys: P('userJourneys', <ItemList items={plan.userJourneys} empty="No navigation or feature observations were included." />, plan.userJourneys.length),
     phases: P('phases', (
       <ol className="grid gap-3">
         {plan.phases.map((ph) => (
@@ -729,7 +826,7 @@ function PlanView({ synth, version, onRegenerate, onDelete }: { synth: Synthesis
     )),
     risks: P('risks', plan.risks.length === 0 ? <p className="text-sm text-muted">No assumed or unknown observations were included.</p> : (
       <ul className="grid gap-2">{plan.risks.map((r) => <li key={`${r.refId}-${r.questionId}`} className="rounded-2xl border border-orange/40 bg-orange/5 p-3 text-sm"><StatusTag status={r.status} /> <span className="[overflow-wrap:anywhere]">{r.action}</span></li>)}</ul>
-    )),
+    ), plan.risks.length),
     acceptanceCriteria: P('acceptanceCriteria', <ul className="list-disc space-y-1 pl-5 text-sm">{plan.acceptanceCriteria.map((c, i) => <li key={i}>{c}</li>)}</ul>),
     attribution: P('attribution', (
       <div className="text-sm">
@@ -742,12 +839,12 @@ function PlanView({ synth, version, onRegenerate, onDelete }: { synth: Synthesis
     <article className="surface rounded-3xl p-5" aria-label={`Plan, version ${version}`}>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
         <div>
-          <h3 className="font-display text-xl font-bold">Plan, version {version}</h3>
+          <h3 ref={headRef} tabIndex={-1} className="font-display text-xl font-bold outline-none">Plan, version {version}</h3>
           <p className="text-sm text-muted">Assembled from your own notes - no AI was used. Saved {fmtDateTime(synth.createdAt)}.</p>
         </div>
         <ConfirmButton label="Delete this version" confirmText={`Delete version ${version}?`} onConfirm={onDelete} />
       </div>
-      {SECTION_ORDER.map((k) => sections[k])}
+      <div>{SECTION_ORDER.map((k) => sections[k])}</div>
     </article>
   )
 }

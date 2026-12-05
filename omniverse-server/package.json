@@ -1,0 +1,18 @@
+{
+  "name": "omniverse-server",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Optional MYTHIQ Research Lab server (Cloudflare Worker). Written, NOT deployed, NOT run against real services.",
+  "type": "module",
+  "scripts": {
+    "test": "bun test test",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.6.0",
+    "wrangler": "^4.0.0"
+  }
+}
